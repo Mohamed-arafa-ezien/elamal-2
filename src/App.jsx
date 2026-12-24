@@ -31,8 +31,10 @@ import ActivitiesTab from './components/ActivitiesTab.jsx';
 import ReceiptModal from './components/ReceiptModal.jsx';
 import BottomNav from './components/BottomNav.jsx';
 import StaffTab from './components/StaffTab.jsx';
+import DailyReportsTab from './components/DailyReportsTab.jsx';
+import { EMPTY_SAFETY, SafetyFormFields, SafetyDetails, SafetyAlertBadge, safetyFromChild, safetyToChildFields } from './components/ChildSafety.jsx';
 
-const DATA_COLLECTIONS = ['children', 'classrooms', 'revenues', 'expenses', 'videos', 'activities', 'attendanceLogs', 'staff', 'salaryPayments'];
+const DATA_COLLECTIONS = ['children', 'classrooms', 'revenues', 'expenses', 'videos', 'activities', 'attendanceLogs', 'staff', 'salaryPayments', 'dailyReports'];
 const DEFAULT_SETTINGS = { name: 'حضانة الأمل الخاصة', subTitle: 'نظام الإدارة الشاملة', logo: null };
 
 export default function App() {
@@ -199,6 +201,8 @@ export default function App() {
   const [newChildBloodType, setNewChildBloodType] = useState('O+');
   const [newChildAllergies, setNewChildAllergies] = useState('');
   const [newChildEmergencyContact, setNewChildEmergencyContact] = useState('');
+  const [childSafety, setChildSafety] = useState(EMPTY_SAFETY);
+  const [expandedChildId, setExpandedChildId] = useState(null);
 
   const [revenues, setRevenues] = useState(() => {
     if (firebaseMode) return []; // never seed sample data into Firestore
@@ -263,6 +267,13 @@ export default function App() {
     return saved ? JSON.parse(saved) : [];
   });
 
+  const [dailyReports, setDailyReports] = useState(() => {
+    if (firebaseMode) return []; // never seed sample data into Firestore
+    const saved = localStorage.getItem('nursery_daily_reports');
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  useEffect(() => { if (!firebaseMode) localStorage.setItem('nursery_daily_reports', JSON.stringify(dailyReports)); }, [dailyReports, firebaseMode]);
   useEffect(() => { if (!firebaseMode) localStorage.setItem('nursery_staff', JSON.stringify(staff)); }, [staff, firebaseMode]);
   useEffect(() => { if (!firebaseMode) localStorage.setItem('nursery_salary_payments', JSON.stringify(salaryPayments)); }, [salaryPayments, firebaseMode]);
   useEffect(() => { if (!firebaseMode) localStorage.setItem('nursery_children', JSON.stringify(children)); }, [children, firebaseMode]);
@@ -365,6 +376,7 @@ export default function App() {
       attendanceLogs: setAttendanceLogs,
       staff: setStaff,
       salaryPayments: setSalaryPayments,
+      dailyReports: setDailyReports,
     };
     const onError = () => alert('حصلت مشكلة أثناء مزامنة البيانات، تأكد من الاتصال بالإنترنت.');
     const unsubscribes = DATA_COLLECTIONS.map((name) =>
@@ -420,7 +432,7 @@ export default function App() {
 
   const handleExportData = () => {
     const safeUsers = users.map(({ password, passwordHash, passwordSalt, ...rest }) => rest);
-    const backupData = { users: safeUsers, children, revenues, expenses, classrooms, videos, activities, userPermissions, attendanceLogs, staff, salaryPayments, settings };
+    const backupData = { users: safeUsers, children, revenues, expenses, classrooms, videos, activities, userPermissions, attendanceLogs, staff, salaryPayments, dailyReports, settings };
     const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -446,6 +458,7 @@ export default function App() {
             (parsed[name] || []).forEach((item) => {
               const { id, ...data } = item;
               if (name === 'attendanceLogs' && data.childId !== undefined) data.childId = String(data.childId);
+              if (name === 'dailyReports' && data.childId !== undefined) data.childId = String(data.childId);
               if (name === 'salaryPayments') {
                 if (data.staffId !== undefined) data.staffId = String(data.staffId);
                 if (data.expenseId !== undefined) data.expenseId = String(data.expenseId);
@@ -469,6 +482,7 @@ export default function App() {
         if (parsed.attendanceLogs) setAttendanceLogs(parsed.attendanceLogs);
         if (parsed.staff) setStaff(parsed.staff);
         if (parsed.salaryPayments) setSalaryPayments(parsed.salaryPayments);
+        if (parsed.dailyReports) setDailyReports(parsed.dailyReports);
         if (parsed.settings) setSettings(parsed.settings);
         alert('تم استرجاع كافة البيانات بنجاح تام! ✨');
       } catch (err) {
@@ -599,7 +613,7 @@ export default function App() {
       try { await signOut(auth); } catch (err) { /* already signed out */ }
       setChildren([]); setClassrooms([]); setRevenues([]); setExpenses([]);
       setVideos([]); setActivities([]); setAttendanceLogs([]); setUsers([]);
-      setStaff([]); setSalaryPayments([]);
+      setStaff([]); setSalaryPayments([]); setDailyReports([]);
     }
     setIsLoggedIn(false);
     setCurrentUser(null);
@@ -671,14 +685,16 @@ export default function App() {
     setNewChildClassroom(child.classroom);
     setNewChildMonthlyFee(child.monthlyFee);
     setNewChildBloodType(child.bloodType || 'O+');
-    setNewChildAllergies(child.allergies || '');
+    setNewChildAllergies(child.allergies && child.allergies !== 'لا يوجد' ? child.allergies : '');
     setNewChildEmergencyContact(child.emergencyContact || '');
+    setChildSafety(safetyFromChild(child));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const cancelEditChild = () => {
     setEditingChildId(null);
     setNewChildName(''); setNewChildDob(''); setNewChildJoinDate(''); setNewChildPhone(''); setNewChildMonthlyFee(''); setNewChildAllergies(''); setNewChildEmergencyContact('');
+    setChildSafety(EMPTY_SAFETY);
   };
 
   const handleSaveChild = (e) => {
@@ -688,7 +704,7 @@ export default function App() {
       const updatedChild = {
         ...existing, id: editingChildId, name: newChildName, dob: newChildDob, joinDate: newChildJoinDate, phone: newChildPhone,
         classroom: newChildClassroom || classrooms[0]?.name || '', monthlyFee: Number(newChildMonthlyFee), bloodType: newChildBloodType,
-        allergies: newChildAllergies || 'لا يوجد', emergencyContact: newChildEmergencyContact || 'لا يوجد'
+        allergies: newChildAllergies.trim() || 'لا يوجد', ...safetyToChildFields(childSafety)
       };
       setChildren(children.map(c => c.id === editingChildId ? updatedChild : c));
       firestoreSave('children', updatedChild);
@@ -698,11 +714,12 @@ export default function App() {
       const newChild = {
         id: firebaseMode ? newDocId('children') : Date.now(), name: newChildName, dob: newChildDob, joinDate: newChildJoinDate || new Date().toISOString().split('T')[0], 
         phone: newChildPhone, classroom: newChildClassroom || classrooms[0]?.name || '', status: 'absent', checkIn: '-', monthlyFee: Number(newChildMonthlyFee), 
-        paidFee: 0, bloodType: newChildBloodType, allergies: newChildAllergies || 'لا يوجد', emergencyContact: newChildEmergencyContact || 'لا يوجد'
+        paidFee: 0, bloodType: newChildBloodType, allergies: newChildAllergies.trim() || 'لا يوجد', ...safetyToChildFields(childSafety)
       };
       setChildren([...children, newChild]);
       firestoreSave('children', newChild);
       setNewChildName(''); setNewChildDob(''); setNewChildJoinDate(''); setNewChildPhone(''); setNewChildMonthlyFee(''); setNewChildAllergies(''); setNewChildEmergencyContact('');
+      setChildSafety(EMPTY_SAFETY);
       alert('تم إضافة الطفل بنجاح!');
     }
   };
@@ -834,6 +851,39 @@ export default function App() {
     else if (cleanPhone.startsWith('1') && cleanPhone.length === 10) cleanPhone = '20' + cleanPhone;
     const msg = `أهلاً أ/ ${child.name.split(' ')[0]}، نود تذكيركم بضرورة سداد باقي أقساط الطفل ${child.name} وقدرها ${balance} جنيه. شكراً لكم - ${settings.name}.`;
     window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`, '_blank');
+  };
+
+  // One daily report per child per day: saving again edits the same doc.
+  const handleSaveDailyReport = (report) => {
+    const existing = dailyReports.find((r) => String(r.childId) === String(report.childId) && r.date === report.date);
+    const saved = { ...existing, ...report, id: existing ? existing.id : (firebaseMode ? newDocId('dailyReports') : Date.now()) };
+    setDailyReports(existing ? dailyReports.map((r) => (r.id === existing.id ? saved : r)) : [...dailyReports, saved]);
+    firestoreSave('dailyReports', saved);
+    alert(existing ? 'تم تحديث التقرير اليومي ✔️' : 'تم حفظ التقرير اليومي ✔️');
+  };
+
+  const deleteDailyReport = (report) => {
+    setDailyReports(dailyReports.filter((r) => r.id !== report.id));
+    firestoreDelete('dailyReports', report.id);
+  };
+
+  const sendDailyReportWhatsApp = (child, report) => {
+    if (!child.phone) return alert('ما فيش رقم تليفون مسجل لولي أمر الطفل ده.');
+    let cleanPhone = String(child.phone).replace(/\D/g, '');
+    if (cleanPhone.startsWith('00')) cleanPhone = cleanPhone.substring(2);
+    if (cleanPhone.startsWith('0')) cleanPhone = '20' + cleanPhone.substring(1);
+    else if (cleanPhone.startsWith('1') && cleanPhone.length === 10) cleanPhone = '20' + cleanPhone;
+    if (!cleanPhone) return alert('رقم تليفون ولي الأمر مش مظبوط.');
+    const lines = [
+      `أهلاً بيكم 🌸 تقرير ${child.name} اليومي في ${settings.name} (${report.date}):`,
+      `🍽️ الأكل: ${report.meals}${report.mealNotes ? ` - ${report.mealNotes}` : ''}`,
+      `😴 النوم: ${report.sleep}${report.sleepDuration ? ` (${report.sleepDuration})` : ''}`,
+      `😊 المزاج: ${report.mood}`,
+    ];
+    if (report.activity) lines.push(`🎨 نشاط اليوم: ${report.activity}`);
+    if (report.teacherNote) lines.push(`💬 ملحوظة المعلمة: ${report.teacherNote}`);
+    lines.push('شكراً ليكم 🌷');
+    window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(lines.join('\n'))}`, '_blank');
   };
 
   const printReceipt = () => {
@@ -1213,11 +1263,15 @@ export default function App() {
                     <select value={newChildClassroom} onChange={(e) => setNewChildClassroom(e.target.value)} className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700 border-slate-600' : 'border-slate-300'}`}>
                       {classrooms.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
                     </select>
-                    <select value={newChildBloodType} onChange={(e) => setNewChildBloodType(e.target.value)} className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700 border-slate-600' : 'border-slate-300'}`}><option value="O+">O+</option><option value="A+">A+</option><option value="B+">B+</option><option value="AB+">AB+</option><option value="O-">O-</option><option value="A-">A-</option><option value="B-">B-</option><option value="AB-">AB-</option></select>
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <input type="text" value={newChildAllergies} onChange={(e) => setNewChildAllergies(e.target.value)} placeholder="الحساسية..." className={`w-full sm:w-1/2 px-4 py-2 border rounded-xl text-sm ${isDarkMode ? 'bg-slate-700 border-slate-600' : 'border-slate-300'}`} />
-                      <input type="tel" value={newChildEmergencyContact} onChange={(e) => setNewChildEmergencyContact(e.target.value)} placeholder="رقم الطوارئ..." className={`w-full sm:w-1/2 px-4 py-2 border rounded-xl text-sm ${isDarkMode ? 'bg-slate-700 border-slate-600' : 'border-slate-300'}`} />
-                    </div>
+                    <SafetyFormFields
+                      safety={childSafety}
+                      setSafety={setChildSafety}
+                      allergies={newChildAllergies}
+                      setAllergies={setNewChildAllergies}
+                      bloodType={newChildBloodType}
+                      setBloodType={setNewChildBloodType}
+                      isDarkMode={isDarkMode}
+                    />
                     <div className="flex flex-col sm:flex-row gap-2 md:col-span-4 mt-2">
                       <button type="submit" className={`flex-1 ${editingChildId ? 'bg-amber-600 hover:bg-amber-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white font-semibold px-4 py-2 rounded-xl text-sm transition`}>
                         {editingChildId ? 'تحديث البيانات ✔️' : 'إضافة الطفل ➕'}
@@ -1253,10 +1307,14 @@ export default function App() {
                         )}
                       </div>
                       <div className="flex flex-wrap gap-1.5 mt-3">
-                        <span className="bg-red-50 text-red-700 px-2 py-1 rounded-full text-[11px] font-bold">فصيلة الدم: {child.bloodType}</span>
-                        {child.allergies && child.allergies !== 'لا يوجد' && <span className="bg-amber-50 text-amber-800 px-2 py-1 rounded-full text-[11px] font-bold">حساسية: {child.allergies}</span>}
+                        <SafetyAlertBadge child={child} />
+                        {child.bloodType && <span className="bg-red-50 text-red-700 px-2 py-1 rounded-full text-[11px] font-bold">فصيلة الدم: {child.bloodType}</span>}
                         {(hasPermission('viewFees') || hasPermission('viewAccounting')) && <span className="bg-indigo-50 text-indigo-800 px-2 py-1 rounded-full text-[11px] font-bold">القسط {child.monthlyFee} • المدفوع {child.paidFee}</span>}
                       </div>
+                      <button onClick={() => setExpandedChildId(expandedChildId === child.id ? null : child.id)} className={`w-full min-h-[44px] rounded-2xl text-sm font-extrabold mt-3 ${isDarkMode ? 'bg-slate-700 text-slate-100' : 'bg-rose-50 text-rose-800'}`}>
+                        {expandedChildId === child.id ? 'إخفاء ملف الأمان ▲' : '🛡️ ملف أمان الطفل ▼'}
+                      </button>
+                      {expandedChildId === child.id && <div className="mt-3"><SafetyDetails child={child} isDarkMode={isDarkMode} /></div>}
                       {(hasPermission('deleteChild') || hasPermission('addChild')) && (
                         <div className="flex gap-2 mt-3">
                           {hasPermission('addChild') && <button onClick={() => startEditChild(child)} className="flex-1 min-h-[44px] rounded-2xl bg-indigo-50 text-indigo-800 text-sm font-extrabold">✏️ تعديل</button>}
@@ -1284,9 +1342,10 @@ export default function App() {
                         const totalDue = calculateTotalDueFee(child);
                         const balance = totalDue - (Number(child.paidFee) || 0);
                         return (
-                          <tr key={child.id} className={`transition print:border-b ${isDarkMode ? 'hover:bg-slate-700' : 'hover:bg-slate-50'}`}>
+                          <React.Fragment key={child.id}>
+                          <tr className={`transition print:border-b ${isDarkMode ? 'hover:bg-slate-700' : 'hover:bg-slate-50'}`}>
                             <td className="p-3 sm:p-4 font-semibold">{child.name}</td>
-                            <td className="p-3 sm:p-4"><div className="flex flex-col gap-1 text-[10px] sm:text-[11px]"><span className="bg-red-100 text-red-700 px-2 py-0.5 rounded font-bold">فصيلة: {child.bloodType}</span>{child.allergies !== 'لا يوجد' && <span className="bg-amber-100 text-amber-700 px-2 py-0.5 rounded font-bold">حساسية: {child.allergies}</span>}</div></td>
+                            <td className="p-3 sm:p-4"><div className="flex flex-col items-start gap-1 text-[10px] sm:text-[11px]"><SafetyAlertBadge child={child} />{child.bloodType && <span className="bg-red-100 text-red-700 px-2 py-0.5 rounded font-bold">فصيلة: {child.bloodType}</span>}<button onClick={() => setExpandedChildId(expandedChildId === child.id ? null : child.id)} className="text-rose-700 font-extrabold min-h-[44px] print:hidden">🛡️ ملف الأمان {expandedChildId === child.id ? '▲' : '▼'}</button></div></td>
                             <td className="p-3 sm:p-4 font-mono text-[10px] sm:text-xs">{child.phone}</td>
                             {(hasPermission('viewFees') || hasPermission('viewAccounting')) && (<><td className="p-3 sm:p-4 font-bold">{child.monthlyFee}</td><td className="p-3 sm:p-4 font-bold text-indigo-500">{totalDue}</td><td className="p-3 sm:p-4 font-bold text-emerald-500">{child.paidFee}</td><td className="p-3 sm:p-4 font-bold text-amber-500">{balance}</td></>)}
                             {(hasPermission('deleteChild') || hasPermission('addChild')) && (
@@ -1296,6 +1355,10 @@ export default function App() {
                               </td>
                             )}
                           </tr>
+                          {expandedChildId === child.id && (
+                            <tr className="print:hidden"><td colSpan="9" className="p-3 sm:p-4"><SafetyDetails child={child} isDarkMode={isDarkMode} /></td></tr>
+                          )}
+                          </React.Fragment>
                         );
                       })}
                     </tbody>
@@ -1574,6 +1637,19 @@ export default function App() {
                 </div>
               </div>
             </div>
+          )}
+
+          {activeTab === 'dailyReports' && hasPermission('dailyReports') && (
+            <DailyReportsTab
+              isDarkMode={isDarkMode}
+              children={children}
+              classrooms={classrooms}
+              dailyReports={dailyReports}
+              currentUserName={currentUser?.name || ''}
+              onSaveReport={handleSaveDailyReport}
+              onDeleteReport={deleteDailyReport}
+              onSendWhatsApp={sendDailyReportWhatsApp}
+            />
           )}
 
           {activeTab === 'staff' && hasPermission('staff') && (

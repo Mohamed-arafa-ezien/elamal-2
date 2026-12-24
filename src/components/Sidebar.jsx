@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   LayoutDashboard, Baby, School, ClipboardCheck, Wallet, ReceiptText,
-  FileBarChart, CalendarDays, MonitorPlay, ShieldCheck, Settings, Users,
+  FileBarChart, CalendarDays, MonitorPlay, ShieldCheck, Settings, Users, NotebookPen,
 } from 'lucide-react';
 
 // Desktop sidebar. On phones the BottomNav takes over.
@@ -10,6 +10,7 @@ const ITEMS = [
   { tab: 'children', label: 'الأطفال والطلاب', icon: Baby, permission: 'viewChildren' },
   { tab: 'classrooms', label: 'الفصول الدراسية', icon: School, permission: 'manageClassrooms' },
   { tab: 'attendance', label: 'سجل الحضور', icon: ClipboardCheck, permission: 'manageAttendance' },
+  { tab: 'dailyReports', label: 'التقرير اليومي', icon: NotebookPen, permission: 'dailyReports' },
   { tab: 'fees', label: 'الرسوم والتحصيل', icon: Wallet, permission: 'viewFees' },
   { tab: 'accounting', label: 'الإيرادات والمصروفات', icon: ReceiptText, permission: 'viewAccounting' },
   { tab: 'reports', label: 'التقارير الشاملة', icon: FileBarChart, permission: 'viewReports' },
