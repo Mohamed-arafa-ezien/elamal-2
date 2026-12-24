@@ -25,11 +25,39 @@ const DEFAULT_ROLE_PERMISSIONS = {
   accountant: { viewDashboard: true, viewChildren: true, addChild: true, deleteChild: false, viewFees: true, collectFees: true, viewAccounting: true, addExpense: true, viewReports: true, manageClassrooms: false, manageAttendance: false, manageActivities: false, manageVideos: false, manageUsers: false, backupData: false, manageSettings: false }
 };
 
+// Passwords are never stored in plain text. Each password is stored as a
+// salted SHA-256 hash. Note: this is still a front-end-only app, so this
+// protects stored passwords from casual exposure but is not a substitute
+// for a real back-end with server-side authentication.
+const hashPassword = async (password, salt) => {
+  const data = new TextEncoder().encode(`${salt}:${password}`);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+};
+
+const createPasswordRecord = async (password) => {
+  const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+  const passwordSalt = Array.from(saltBytes).map(b => b.toString(16).padStart(2, '0')).join('');
+  const passwordHash = await hashPassword(password, passwordSalt);
+  return { passwordHash, passwordSalt };
+};
+
+const verifyPassword = async (user, password) => {
+  if (user.passwordHash && user.passwordSalt) {
+    return (await hashPassword(password, user.passwordSalt)) === user.passwordHash;
+  }
+  // Legacy plain-text record from an older version; upgraded on login.
+  return user.password === password;
+};
+
+const MIN_PASSWORD_LENGTH = 8;
+
 export default function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
   const [usernameInput, setUsernameInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
+  const [setupName, setSetupName] = useState('');
   const [activeTab, setActiveTab] = useState('dashboard');
   const [isMounted, setIsMounted] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(false);
@@ -80,11 +108,9 @@ export default function App() {
 
   const [users, setUsers] = useState(() => {
     const saved = localStorage.getItem('nursery_users');
-    return saved ? JSON.parse(saved) : [
-      { id: 1, username: 'admin', password: '123', name: 'محمد عرفه', role: 'admin', roleLabel: 'مدير النظام' },
-      { id: 2, username: 'teacher', password: '123', name: 'سارة علي', role: 'teacher', roleLabel: 'معلمة' },
-      { id: 3, username: 'accountant', password: '123', name: 'محمد حسن', role: 'accountant', roleLabel: 'محاسب' }
-    ];
+    // No default accounts: the first run asks the owner to create the
+    // admin account with their own password.
+    return saved ? JSON.parse(saved) : [];
   });
 
   const [userPermissions, setUserPermissions] = useState(() => {
@@ -118,14 +144,14 @@ export default function App() {
 
   const hasPermission = (key) => {
     if (!currentUser) return false;
-    if (currentUser.username === 'admin') return true;
+    if (currentUser.role === 'admin') return true;
     const perms = userPermissions[currentUser.id] || DEFAULT_ROLE_PERMISSIONS[currentUser.role];
     return perms?.[key] === true;
   };
 
   const toggleUserPermission = (userId, key) => {
     const user = users.find(u => u.id === userId);
-    if (user && user.username === 'admin') return alert('لا يمكن تعديل صلاحيات المدير الأساسي!');
+    if (user && user.role === 'admin') return alert('لا يمكن تعديل صلاحيات المدير الأساسي!');
     setUserPermissions(prev => {
       const userPerms = prev[userId] || { ...DEFAULT_ROLE_PERMISSIONS[user.role] };
       return { ...prev, [userId]: { ...userPerms, [key]: !userPerms[key] } };
@@ -229,7 +255,8 @@ export default function App() {
   };
 
   const handleExportData = () => {
-    const backupData = { users, children, revenues, expenses, classrooms, videos, activities, userPermissions, attendanceLogs, settings };
+    const safeUsers = users.map(({ password, passwordHash, passwordSalt, ...rest }) => rest);
+    const backupData = { users: safeUsers, children, revenues, expenses, classrooms, videos, activities, userPermissions, attendanceLogs, settings };
     const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -318,16 +345,49 @@ export default function App() {
     return matchClass && matchName;
   });
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
-    const found = users.find(u => u.username === usernameInput && u.password === passwordInput);
-    if (found) {
-      setCurrentUser(found);
+    const candidate = users.find(u => u.username === usernameInput.trim());
+    if (candidate && await verifyPassword(candidate, passwordInput)) {
+      let loggedInUser = candidate;
+      if (!candidate.passwordHash) {
+        // Upgrade a legacy plain-text password to a salted hash.
+        const record = await createPasswordRecord(passwordInput);
+        loggedInUser = { ...candidate, ...record };
+        delete loggedInUser.password;
+        setUsers(users.map(u => u.id === candidate.id ? loggedInUser : u));
+      }
+      const { password, passwordHash, passwordSalt, ...safeUser } = loggedInUser;
+      setCurrentUser(safeUser);
+      setPasswordInput('');
       setIsLoggedIn(true);
       setActiveTab('dashboard');
     } else {
       alert('اسم المستخدم أو كلمة المرور غير مسجلة بشكل صحيح!');
     }
+  };
+
+  const handleCreateAdmin = async (e) => {
+    e.preventDefault();
+    if (passwordInput.length < MIN_PASSWORD_LENGTH) {
+      return alert(`كلمة المرور لازم تكون ${MIN_PASSWORD_LENGTH} حروف على الأقل!`);
+    }
+    const record = await createPasswordRecord(passwordInput);
+    const admin = {
+      id: Date.now(),
+      username: usernameInput.trim(),
+      name: setupName.trim(),
+      role: 'admin',
+      roleLabel: 'مدير النظام',
+      ...record,
+    };
+    setUsers([admin]);
+    setUserPermissions({ [admin.id]: { ...DEFAULT_ROLE_PERMISSIONS.admin } });
+    const { passwordHash, passwordSalt, ...safeUser } = admin;
+    setCurrentUser(safeUser);
+    setPasswordInput('');
+    setIsLoggedIn(true);
+    setActiveTab('dashboard');
   };
 
   const startEditChild = (child) => {
@@ -375,7 +435,7 @@ export default function App() {
     setEditingUserId(user.id);
     setNewName(user.name);
     setNewUsername(user.username);
-    setNewPassword(user.password);
+    setNewPassword('');
     setNewRole(user.role);
   };
 
@@ -384,16 +444,36 @@ export default function App() {
     setNewUsername(''); setNewPassword(''); setNewName(''); setNewRole('teacher');
   };
 
-  const handleSaveUser = (e) => {
+  const handleSaveUser = async (e) => {
     e.preventDefault();
+    const username = newUsername.trim();
+    if (users.some(u => u.username === username && u.id !== editingUserId)) {
+      return alert('اسم المستخدم ده مستخدم بالفعل!');
+    }
+    if (!editingUserId && newPassword.length < MIN_PASSWORD_LENGTH) {
+      return alert(`كلمة المرور لازم تكون ${MIN_PASSWORD_LENGTH} حروف على الأقل!`);
+    }
+    if (editingUserId && newPassword && newPassword.length < MIN_PASSWORD_LENGTH) {
+      return alert(`كلمة المرور لازم تكون ${MIN_PASSWORD_LENGTH} حروف على الأقل!`);
+    }
     const roleLabel = newRole === 'admin' ? 'مدير النظام' : newRole === 'teacher' ? 'معلمة' : 'محاسب';
+    // Blank password while editing keeps the current one.
+    const passwordRecord = newPassword ? await createPasswordRecord(newPassword) : null;
     if (editingUserId) {
-      setUsers(users.map(u => u.id === editingUserId ? { ...u, username: newUsername, password: newPassword, name: newName, role: newRole, roleLabel } : u));
+      setUsers(users.map(u => {
+        if (u.id !== editingUserId) return u;
+        const updated = { ...u, username, name: newName.trim(), role: newRole, roleLabel };
+        if (passwordRecord) {
+          Object.assign(updated, passwordRecord);
+          delete updated.password;
+        }
+        return updated;
+      }));
       alert('تم تحديث بيانات المستخدم بنجاح!');
       cancelEditUser();
     } else {
       const newUserId = Date.now();
-      setUsers([...users, { id: newUserId, username: newUsername, password: newPassword, name: newName, role: newRole, roleLabel }]);
+      setUsers([...users, { id: newUserId, username, name: newName.trim(), role: newRole, roleLabel, ...passwordRecord }]);
       setUserPermissions(prev => ({ ...prev, [newUserId]: { ...DEFAULT_ROLE_PERMISSIONS[newRole] } }));
       setNewUsername(''); setNewPassword(''); setNewName('');
       alert('تم إضافة المستخدم بنجاح!');
@@ -518,11 +598,21 @@ export default function App() {
 
           <h1 className="text-xl sm:text-2xl font-bold text-indigo-900 text-center mb-1">{settings.name}</h1>
           <p className="text-indigo-500 text-xs text-center mb-6">{settings.subTitle}</p>
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div><label className="block text-xs font-semibold mb-1">اسم المستخدم</label><input type="text" value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm" placeholder="admin" required /></div>
-            <div><label className="block text-xs font-semibold mb-1">كلمة المرور</label><input type="password" value={passwordInput} onChange={(e) => setPasswordInput(e.target.value)} className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm" placeholder="123" required /></div>
-            <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2.5 rounded-xl transition shadow-lg text-sm transform hover:-translate-y-1">تسجيل الدخول</button>
-          </form>
+          {users.length === 0 ? (
+            <form onSubmit={handleCreateAdmin} className="space-y-4">
+              <p className="text-sm text-slate-600 text-center">أهلاً بيك! دي أول مرة تشغّل النظام، أنشئ حساب مدير النظام بتاعك.</p>
+              <div><label className="block text-xs font-semibold mb-1">الاسم الكامل</label><input type="text" value={setupName} onChange={(e) => setSetupName(e.target.value)} className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm" autoComplete="name" required /></div>
+              <div><label className="block text-xs font-semibold mb-1">اسم المستخدم</label><input type="text" value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm" autoComplete="username" required /></div>
+              <div><label className="block text-xs font-semibold mb-1">كلمة المرور (8 حروف على الأقل)</label><input type="password" value={passwordInput} onChange={(e) => setPasswordInput(e.target.value)} className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm" autoComplete="new-password" minLength={MIN_PASSWORD_LENGTH} required /></div>
+              <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2.5 rounded-xl transition shadow-lg text-sm transform hover:-translate-y-1">إنشاء حساب المدير والدخول</button>
+            </form>
+          ) : (
+            <form onSubmit={handleLogin} className="space-y-4">
+              <div><label className="block text-xs font-semibold mb-1">اسم المستخدم</label><input type="text" value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm" autoComplete="username" required /></div>
+              <div><label className="block text-xs font-semibold mb-1">كلمة المرور</label><input type="password" value={passwordInput} onChange={(e) => setPasswordInput(e.target.value)} className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm" autoComplete="current-password" required /></div>
+              <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2.5 rounded-xl transition shadow-lg text-sm transform hover:-translate-y-1">تسجيل الدخول</button>
+            </form>
+          )}
         </div>
       </div>
     );
@@ -1034,7 +1124,7 @@ export default function App() {
                             <span className="block font-bold text-sm">{u.name}</span>
                             <div className="flex gap-1">
                               <button onClick={(e) => { e.stopPropagation(); startEditUser(u); }} className="p-1 text-indigo-600 hover:bg-indigo-100 rounded text-xs">✏️</button>
-                              {u.username !== 'admin' && <button onClick={(e) => { e.stopPropagation(); deleteUser(u.id); }} className="p-1 text-rose-600 hover:bg-rose-100 rounded text-xs">🗑️</button>}
+                              {u.role !== 'admin' && <button onClick={(e) => { e.stopPropagation(); deleteUser(u.id); }} className="p-1 text-rose-600 hover:bg-rose-100 rounded text-xs">🗑️</button>}
                             </div>
                           </div>
                           <span className="text-xs">{u.roleLabel}</span>
@@ -1050,7 +1140,7 @@ export default function App() {
                           <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
                             {PERMISSION_LIST.map(perm => {
                               const user = users.find(u => u.id === selectedUserId);
-                              const isAdmin = user?.username === 'admin';
+                              const isAdmin = user?.role === 'admin';
                               const isAllowed = isAdmin ? true : (userPermissions[selectedUserId]?.[perm.key] ?? DEFAULT_ROLE_PERMISSIONS[user?.role]?.[perm.key]);
                               return (
                                 <tr key={perm.key}><td className="p-2 sm:p-3">{perm.label}</td><td className="p-2 sm:p-3 text-center"><input type="checkbox" checked={isAllowed} onChange={() => toggleUserPermission(selectedUserId, perm.key)} disabled={isAdmin} className="w-4 h-4 sm:w-5 sm:h-5 accent-indigo-600" /></td></tr>
@@ -1068,7 +1158,7 @@ export default function App() {
                   <form onSubmit={handleSaveUser} className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                     <input type="text" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="الاسم الكامل..." className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'border-slate-300'}`} required />
                     <input type="text" value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder="اسم المستخدم..." className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'border-slate-300'}`} required />
-                    <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="كلمة المرور..." className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'border-slate-300'}`} required />
+                    <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" placeholder={editingUserId ? "كلمة مرور جديدة (سيبها فاضية لو مش هتغيّرها)..." : "كلمة المرور (8 حروف على الأقل)..."} className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'border-slate-300'}`} />
                     <div className="flex flex-col sm:flex-row gap-2">
                       <select value={newRole} onChange={(e) => setNewRole(e.target.value)} className={`flex-1 px-3 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'border-slate-300'}`}><option value="admin">مدير النظام</option><option value="teacher">معلمة</option><option value="accountant">محاسب</option></select>
                       <button type="submit" className={`${editingUserId ? 'bg-amber-600 hover:bg-amber-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white font-semibold px-4 py-2 rounded-xl text-sm transition w-full sm:w-auto`}>{editingUserId ? 'تحديث ✔️' : 'إضافة ➕'}</button>
