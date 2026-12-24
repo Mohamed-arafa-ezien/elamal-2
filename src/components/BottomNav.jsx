@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import {
   LayoutDashboard, Baby, ClipboardCheck, Wallet, LayoutGrid,
   School, ReceiptText, FileBarChart, CalendarDays, MonitorPlay,
-  ShieldCheck, Settings, X, Users,
+  ShieldCheck, Settings, X, Users, NotebookPen,
 } from 'lucide-react';
 
 // Mobile bottom navigation: the four everyday sections up front, everything
@@ -16,6 +16,7 @@ const PRIMARY = [
 
 const ALL = [
   ...PRIMARY,
+  { tab: 'dailyReports', label: 'التقرير اليومي', icon: NotebookPen, permission: 'dailyReports' },
   { tab: 'classrooms', label: 'الفصول الدراسية', icon: School, permission: 'manageClassrooms' },
   { tab: 'accounting', label: 'الإيرادات والمصروفات', icon: ReceiptText, permission: 'viewAccounting' },
   { tab: 'reports', label: 'التقارير الشاملة', icon: FileBarChart, permission: 'viewReports' },

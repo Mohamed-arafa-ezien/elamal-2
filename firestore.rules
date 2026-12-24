@@ -73,6 +73,7 @@ service cloud.firestore {
     match /attendanceLogs/{docId} { allow read, write: if hasProfile(); }
     match /staff/{docId} { allow read, write: if hasProfile(); }
     match /salaryPayments/{docId} { allow read, write: if hasProfile(); }
+    match /dailyReports/{docId} { allow read, write: if hasProfile(); }
 
     // Everything else is denied.
     match /{document=**} {
