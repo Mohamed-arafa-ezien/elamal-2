@@ -29,6 +29,7 @@ import ClassroomsTab from './components/ClassroomsTab.jsx';
 import VideosTab from './components/VideosTab.jsx';
 import ActivitiesTab from './components/ActivitiesTab.jsx';
 import ReceiptModal from './components/ReceiptModal.jsx';
+import BottomNav from './components/BottomNav.jsx';
 
 const DATA_COLLECTIONS = ['children', 'classrooms', 'revenues', 'expenses', 'videos', 'activities', 'attendanceLogs'];
 const DEFAULT_SETTINGS = { name: 'حضانة الأمل الخاصة', subTitle: 'نظام الإدارة الشاملة', logo: null };
@@ -910,7 +911,7 @@ export default function App() {
   }
 
   return (
-    <div dir="rtl" className={`min-h-screen flex flex-col font-sans transition-colors duration-300 ${isDarkMode ? 'dark bg-slate-900 text-slate-100' : 'bg-slate-50 text-slate-900'}`}>
+    <div dir="rtl" className={`min-h-screen flex flex-col font-sans transition-colors duration-300 ${isDarkMode ? 'dark bg-slate-900 text-slate-100' : 'bg-cream text-slate-900'}`}>
       
       <style>{`
         @keyframes slideUpFade { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } }
@@ -936,7 +937,7 @@ export default function App() {
         onLogout={handleLogout}
       />
 
-      <div className="flex-1 flex flex-col md:flex-row p-4 sm:p-6 gap-4 sm:gap-6 print:p-0 print:block">
+      <div className="flex-1 w-full max-w-[1400px] mx-auto flex flex-col md:flex-row p-4 sm:p-6 pb-28 md:pb-6 gap-4 sm:gap-6 print:p-0 print:block">
         
         <Sidebar
           isMobileMenuOpen={isMobileMenuOpen}
@@ -947,7 +948,7 @@ export default function App() {
           hasPermission={hasPermission}
         />
 
-        <main className="flex-1 print:w-full print:m-0 overflow-hidden">
+        <main className="flex-1 min-w-0 print:w-full print:m-0">
           
           {activeTab === 'dashboard' && hasPermission('viewDashboard') && (
             <div className="space-y-6 print:hidden">
@@ -959,6 +960,29 @@ export default function App() {
                     <label className="bg-amber-500 hover:bg-amber-400 text-white px-4 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 shadow-lg transition transform hover:scale-105 cursor-pointer w-full sm:w-auto">📂 استرجاع<input type="file" accept=".json" onChange={handleImportData} className="hidden" /></label>
                   </div>
                 )}
+              </div>
+
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                {[
+                  { label: 'إجمالي الأطفال', value: children.length, icon: '👶', tab: 'children', permission: 'viewChildren' },
+                  { label: 'الفصول الدراسية', value: classrooms.length, icon: '🏫', tab: 'classrooms', permission: 'manageClassrooms' },
+                  { label: 'حاضر النهاردة', value: presentCount, icon: '✅', tab: 'attendance', permission: 'manageAttendance' },
+                  { label: 'متبقي تحصيله', value: `${totalReceivableBalance} ج.م`, icon: '⏳', tab: 'fees', permission: 'viewFees' },
+                ].filter((stat) => hasPermission(stat.permission)).map((stat) => (
+                  <button key={stat.label} onClick={() => setActiveTab(stat.tab)} className={`text-right p-4 sm:p-5 rounded-3xl border shadow-soft transition active:scale-[0.98] hover:shadow-lift ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-indigo-100'}`}>
+                    <span className="text-2xl">{stat.icon}</span>
+                    <span className="block text-xl sm:text-2xl font-black text-indigo-800 mt-1">{stat.value}</span>
+                    <span className="block text-xs font-bold text-slate-500 mt-0.5">{stat.label}</span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap gap-2 print:hidden">
+                {hasPermission('manageAttendance') && <button onClick={() => setActiveTab('attendance')} className="min-h-[48px] px-5 rounded-full bg-indigo-600 text-white text-sm font-extrabold shadow-soft hover:bg-indigo-700 transition">📋 تسجيل حضور النهاردة</button>}
+                {hasPermission('viewChildren') && <button onClick={() => setActiveTab('children')} className="min-h-[48px] px-5 rounded-full bg-amber-400 text-indigo-900 text-sm font-extrabold shadow-soft hover:bg-amber-300 transition">👶 الأطفال</button>}
+                {hasPermission('viewFees') && <button onClick={() => setActiveTab('fees')} className="min-h-[48px] px-5 rounded-full bg-white border border-indigo-200 text-indigo-800 text-sm font-extrabold shadow-soft hover:bg-indigo-50 transition">💳 تحصيل الرسوم</button>}
+                {hasPermission('manageActivities') && <button onClick={() => setActiveTab('activities')} className="min-h-[48px] px-5 rounded-full bg-white border border-indigo-200 text-indigo-800 text-sm font-extrabold shadow-soft hover:bg-indigo-50 transition">📅 أنشطة اليوم</button>}
               </div>
 
               {(hasPermission('viewAccounting') || hasPermission('viewFees')) ? (
@@ -1080,7 +1104,44 @@ export default function App() {
                 </div>
               )}
 
-              <div className={`rounded-3xl border shadow-sm print:border-0 print:shadow-none ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
+              {searchedChildren.length === 0 && (
+                <div className={`p-10 rounded-3xl border border-dashed text-center print:hidden ${isDarkMode ? 'border-slate-600 text-slate-400' : 'border-indigo-200 text-slate-500'}`}>
+                  <p className="text-4xl mb-2">👶</p>
+                  <p className="font-bold">{children.length === 0 ? 'لسه ما فيش أطفال مسجلين' : 'ما لقيناش طفل بالاسم ده'}</p>
+                  <p className="text-sm mt-1">{children.length === 0 ? 'أضف أول طفل من النموذج اللي فوق.' : 'جرّب اسم تاني أو امسح البحث.'}</p>
+                </div>
+              )}
+              <div className="space-y-3 md:hidden print:hidden">
+                {searchedChildren.map(child => {
+                  const totalDue = calculateTotalDueFee(child);
+                  const balance = totalDue - (Number(child.paidFee) || 0);
+                  return (
+                    <div key={child.id} className={`p-4 rounded-3xl border shadow-soft ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-indigo-100'}`}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h3 className="font-extrabold truncate">{child.name}</h3>
+                          <p className="text-xs text-slate-500 mt-0.5">{child.classroom} • ولي الأمر: <span dir="ltr">{child.phone}</span></p>
+                        </div>
+                        {(hasPermission('viewFees') || hasPermission('viewAccounting')) && (
+                          <span className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-extrabold ${balance <= 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>{balance <= 0 ? 'مخالص ✔️' : `متبقي ${balance} ج.م`}</span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 mt-3">
+                        <span className="bg-red-50 text-red-700 px-2 py-1 rounded-full text-[11px] font-bold">فصيلة الدم: {child.bloodType}</span>
+                        {child.allergies && child.allergies !== 'لا يوجد' && <span className="bg-amber-50 text-amber-800 px-2 py-1 rounded-full text-[11px] font-bold">حساسية: {child.allergies}</span>}
+                        {(hasPermission('viewFees') || hasPermission('viewAccounting')) && <span className="bg-indigo-50 text-indigo-800 px-2 py-1 rounded-full text-[11px] font-bold">القسط {child.monthlyFee} • المدفوع {child.paidFee}</span>}
+                      </div>
+                      {(hasPermission('deleteChild') || hasPermission('addChild')) && (
+                        <div className="flex gap-2 mt-3">
+                          {hasPermission('addChild') && <button onClick={() => startEditChild(child)} className="flex-1 min-h-[44px] rounded-2xl bg-indigo-50 text-indigo-800 text-sm font-extrabold">✏️ تعديل</button>}
+                          {hasPermission('deleteChild') && <button onClick={() => deleteChild(child.id)} className="flex-1 min-h-[44px] rounded-2xl bg-rose-50 text-rose-700 text-sm font-extrabold">🗑️ حذف</button>}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className={`hidden md:block print:block rounded-3xl border shadow-sm print:border-0 print:shadow-none ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
                 <div className="overflow-x-auto print:overflow-visible">
                   <table className="w-full text-right border-collapse min-w-[600px]">
                     <thead>
@@ -1104,8 +1165,8 @@ export default function App() {
                             {(hasPermission('viewFees') || hasPermission('viewAccounting')) && (<><td className="p-3 sm:p-4 font-bold">{child.monthlyFee}</td><td className="p-3 sm:p-4 font-bold text-indigo-500">{totalDue}</td><td className="p-3 sm:p-4 font-bold text-emerald-500">{child.paidFee}</td><td className="p-3 sm:p-4 font-bold text-amber-500">{balance}</td></>)}
                             {(hasPermission('deleteChild') || hasPermission('addChild')) && (
                               <td className="p-3 sm:p-4 text-center print:hidden space-x-1 space-x-reverse whitespace-nowrap">
-                                {hasPermission('addChild') && <button onClick={() => startEditChild(child)} className="text-indigo-600 hover:bg-indigo-50 p-1.5 sm:p-2 rounded-xl transition" title="تعديل">✏️</button>}
-                                {hasPermission('deleteChild') && <button onClick={() => deleteChild(child.id)} className="text-rose-600 hover:bg-rose-50 p-1.5 sm:p-2 rounded-xl transition" title="حذف">🗑️</button>}
+                                {hasPermission('addChild') && <button onClick={() => startEditChild(child)} className="text-indigo-600 hover:bg-indigo-50 w-11 h-11 inline-flex items-center justify-center rounded-xl transition" title="تعديل">✏️</button>}
+                                {hasPermission('deleteChild') && <button onClick={() => deleteChild(child.id)} className="text-rose-600 hover:bg-rose-50 w-11 h-11 inline-flex items-center justify-center rounded-xl transition" title="حذف">🗑️</button>}
                               </td>
                             )}
                           </tr>
@@ -1131,7 +1192,36 @@ export default function App() {
                   <button onClick={() => window.print()} className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-md flex-1 md:flex-none">🖨️ طباعة</button>
                 </div>
               </div>
-              <div className={`rounded-3xl border shadow-sm print:border-0 print:shadow-none ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
+              {children.length === 0 && (
+                <div className={`p-10 rounded-3xl border border-dashed text-center print:hidden ${isDarkMode ? 'border-slate-600 text-slate-400' : 'border-indigo-200 text-slate-500'}`}>
+                  <p className="text-4xl mb-2">💳</p><p className="font-bold">لسه ما فيش أطفال</p>
+                  <p className="text-sm mt-1">أضف الأطفال الأول من قسم الأطفال، وبعدين حصّل الرسوم من هنا.</p>
+                </div>
+              )}
+              <div className="space-y-3 md:hidden print:hidden">
+                {children.map(child => {
+                  const totalDue = calculateTotalDueFee(child);
+                  const balance = totalDue - (Number(child.paidFee) || 0);
+                  return (
+                    <div key={child.id} className={`p-4 rounded-3xl border shadow-soft ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-indigo-100'}`}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h3 className="font-extrabold truncate">{child.name}</h3>
+                          <p className="text-xs text-slate-500 mt-0.5">القسط {child.monthlyFee} • المستحق {totalDue} • المدفوع {child.paidFee} ج.م</p>
+                        </div>
+                        <span className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-extrabold ${balance <= 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>{balance <= 0 ? 'مخالص ✔️' : `متبقي ${balance} ج.م`}</span>
+                      </div>
+                      {hasPermission('collectFees') && balance > 0 && (
+                        <div className="flex gap-2 mt-3">
+                          <button onClick={() => { const pay = prompt(`مبلغ التحصيل لـ ${child.name}:`); if (pay) handlePaymentUpdate(child.id, pay); }} className="flex-1 min-h-[48px] rounded-2xl bg-indigo-600 text-white text-sm font-extrabold shadow-soft">تحصيل 💳</button>
+                          <button onClick={() => sendWhatsApp(child, balance)} className="flex-1 min-h-[48px] rounded-2xl bg-green-500 text-white text-sm font-extrabold shadow-soft">واتساب 💬</button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className={`hidden md:block print:block rounded-3xl border shadow-sm print:border-0 print:shadow-none ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
                 <div className="overflow-x-auto print:overflow-visible">
                   <table className="w-full text-right border-collapse min-w-[600px]">
                     <thead><tr className={`text-xs ${isDarkMode ? 'bg-slate-700' : 'bg-slate-100'}`}><th className="p-3 sm:p-4 font-bold">اسم الطفل</th><th className="p-3 sm:p-4 font-bold">القسط</th><th className="p-3 sm:p-4 font-bold">المستحق</th><th className="p-3 sm:p-4 font-bold">المدفوع</th><th className="p-3 sm:p-4 font-bold">المتبقي</th>{hasPermission('collectFees') && <th className="p-3 sm:p-4 font-bold text-center print:hidden">إجراءات</th>}</tr></thead>
@@ -1179,10 +1269,11 @@ export default function App() {
               <div className={`rounded-3xl border shadow-sm mt-6 print:border-0 ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
                 <div className="p-3 sm:p-4 bg-emerald-50 border-b print:bg-transparent"><h4 className="font-bold text-emerald-800 text-sm print:text-black">سجل الإيرادات</h4></div>
                 <div className="overflow-x-auto print:overflow-visible">
-                  <table className="w-full text-right border-collapse min-w-[400px]">
+                  <table className="w-full text-right border-collapse sm:min-w-[400px]">
                     <thead><tr className={`text-xs ${isDarkMode ? 'bg-slate-700' : 'bg-slate-100'}`}><th className="p-3 sm:p-4 font-bold">التاريخ</th><th className="p-3 sm:p-4 font-bold">البيان</th><th className="p-3 sm:p-4 font-bold">المبلغ</th><th className="p-3 sm:p-4 text-center print:hidden">حذف</th></tr></thead>
                     <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
-                      {revenues.map(rev => (<tr key={rev.id} className="print:border-b"><td className="p-3 sm:p-4 font-mono text-[10px] sm:text-xs">{rev.date}</td><td className="p-3 sm:p-4 font-semibold">{rev.title}</td><td className="p-3 sm:p-4 font-bold text-emerald-500 print:text-black">{rev.amount}</td><td className="p-3 sm:p-4 text-center print:hidden"><button onClick={() => deleteRevenue(rev.id)} className="text-rose-600 p-1 sm:p-2">🗑️</button></td></tr>))}
+                      {revenues.length === 0 && (<tr><td colSpan="4" className="p-8 text-center text-slate-400 font-semibold">لسه ما فيش إيرادات مسجلة.</td></tr>)}
+                      {revenues.map(rev => (<tr key={rev.id} className="print:border-b"><td className="p-3 sm:p-4 font-mono text-[10px] sm:text-xs">{rev.date}</td><td className="p-3 sm:p-4 font-semibold">{rev.title}</td><td className="p-3 sm:p-4 font-bold text-emerald-500 print:text-black">{rev.amount}</td><td className="p-3 sm:p-4 text-center print:hidden"><button onClick={() => deleteRevenue(rev.id)} className="text-rose-600 w-11 h-11 inline-flex items-center justify-center rounded-xl hover:bg-rose-50">🗑️</button></td></tr>))}
                     </tbody>
                   </table>
                 </div>
@@ -1201,10 +1292,11 @@ export default function App() {
               <div className={`rounded-3xl border shadow-sm mt-6 print:border-0 ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
                 <div className="p-3 sm:p-4 bg-rose-50 border-b print:bg-transparent"><h4 className="font-bold text-rose-800 text-sm print:text-black">سجل المصروفات</h4></div>
                 <div className="overflow-x-auto print:overflow-visible">
-                  <table className="w-full text-right border-collapse min-w-[400px]">
+                  <table className="w-full text-right border-collapse sm:min-w-[400px]">
                     <thead><tr className={`text-xs ${isDarkMode ? 'bg-slate-700' : 'bg-slate-100'}`}><th className="p-3 sm:p-4 font-bold">التاريخ</th><th className="p-3 sm:p-4 font-bold">البيان</th><th className="p-3 sm:p-4 font-bold">المبلغ</th><th className="p-3 sm:p-4 text-center print:hidden">حذف</th></tr></thead>
                     <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
-                      {expenses.map(exp => (<tr key={exp.id} className="print:border-b"><td className="p-3 sm:p-4 font-mono text-[10px] sm:text-xs">{exp.date}</td><td className="p-3 sm:p-4 font-semibold">{exp.title}</td><td className="p-3 sm:p-4 font-bold text-rose-500 print:text-black">{exp.amount}</td><td className="p-3 sm:p-4 text-center print:hidden"><button onClick={() => deleteExpense(exp.id)} className="text-rose-600 p-1 sm:p-2">🗑️</button></td></tr>))}
+                      {expenses.length === 0 && (<tr><td colSpan="4" className="p-8 text-center text-slate-400 font-semibold">لسه ما فيش مصروفات مسجلة.</td></tr>)}
+                      {expenses.map(exp => (<tr key={exp.id} className="print:border-b"><td className="p-3 sm:p-4 font-mono text-[10px] sm:text-xs">{exp.date}</td><td className="p-3 sm:p-4 font-semibold">{exp.title}</td><td className="p-3 sm:p-4 font-bold text-rose-500 print:text-black">{exp.amount}</td><td className="p-3 sm:p-4 text-center print:hidden"><button onClick={() => deleteExpense(exp.id)} className="text-rose-600 w-11 h-11 inline-flex items-center justify-center rounded-xl hover:bg-rose-50">🗑️</button></td></tr>))}
                     </tbody>
                   </table>
                 </div>
@@ -1229,7 +1321,29 @@ export default function App() {
                   <button onClick={() => window.print()} className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-md w-full sm:w-auto">🖨️ طباعة</button>
                 </div>
               </div>
-              <div className={`rounded-3xl border shadow-sm print:border-0 ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
+              <div className="space-y-3 md:hidden print:hidden">
+                {attendanceDisplayChildren.length === 0 ? (
+                  <div className={`p-10 rounded-3xl border border-dashed text-center ${isDarkMode ? 'border-slate-600 text-slate-400' : 'border-indigo-200 text-slate-500'}`}>
+                    <p className="text-4xl mb-2">📋</p><p className="font-bold">لا يوجد أطفال مطابقين</p>
+                    <p className="text-sm mt-1">غيّر البحث أو اختر فصل تاني.</p>
+                  </div>
+                ) : attendanceDisplayChildren.map(child => (
+                  <div key={child.id} className={`p-4 rounded-3xl border shadow-soft ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-indigo-100'}`}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="font-extrabold truncate">{child.name}</h3>
+                        <p className="text-xs text-slate-500 mt-0.5">{child.classroom}{child.checkIn ? ` • ${child.checkIn}` : ''}</p>
+                      </div>
+                      <span className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-extrabold ${child.status === 'present' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>{child.status === 'present' ? 'حاضر ✔️' : 'غائب ✖️'}</span>
+                    </div>
+                    <div className="flex gap-2 mt-3">
+                      <button onClick={() => handleStatusChange(child.id, 'present')} className={`flex-1 min-h-[48px] rounded-2xl text-sm font-extrabold transition ${child.status === 'present' ? 'bg-emerald-500 text-white shadow-soft' : 'bg-emerald-50 text-emerald-700'}`}>حاضر ✔️</button>
+                      <button onClick={() => handleStatusChange(child.id, 'absent')} className={`flex-1 min-h-[48px] rounded-2xl text-sm font-extrabold transition ${child.status === 'absent' ? 'bg-rose-500 text-white shadow-soft' : 'bg-rose-50 text-rose-700'}`}>غائب ✖️</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className={`hidden md:block print:block rounded-3xl border shadow-sm print:border-0 ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
                 <div className="overflow-x-auto print:overflow-visible">
                   <table className="w-full text-right border-collapse min-w-[500px]">
                     <thead><tr className={`text-xs ${isDarkMode ? 'bg-slate-700' : 'bg-slate-100'}`}><th className="p-3 sm:p-4 font-bold">الطفل</th><th className="p-3 sm:p-4 font-bold">الفصل</th><th className="p-3 sm:p-4 font-bold">الحالة</th><th className="p-3 sm:p-4 font-bold">الوقت</th><th className="p-3 sm:p-4 text-center print:hidden">التحكم</th></tr></thead>
@@ -1293,7 +1407,7 @@ export default function App() {
                 <div>
                   <h2 className="text-base sm:text-lg font-bold bg-indigo-50 p-2 mb-4 print:bg-transparent print:border-b">2. تقرير الحضور والغياب</h2>
                   <div className="overflow-x-auto print:overflow-visible">
-                    <table className="w-full text-right border-collapse border border-slate-300 min-w-[400px]">
+                    <table className="w-full text-right border-collapse border border-slate-300 sm:min-w-[400px]">
                       <thead><tr className="bg-slate-100 text-xs sm:text-sm"><th className="p-2 border">التاريخ</th><th className="p-2 border">الطفل</th><th className="p-2 border">الفصل</th><th className="p-2 border">الحالة</th></tr></thead>
                       <tbody className="text-xs sm:text-sm">
                         {filteredLogs.map(log => {
@@ -1369,8 +1483,8 @@ export default function App() {
                           <div className="flex justify-between items-center">
                             <span className="block font-bold text-sm">{u.name}</span>
                             <div className="flex gap-1">
-                              <button onClick={(e) => { e.stopPropagation(); startEditUser(u); }} className="p-1 text-indigo-600 hover:bg-indigo-100 rounded text-xs">✏️</button>
-                              {u.role !== 'admin' && <button onClick={(e) => { e.stopPropagation(); deleteUser(u.id); }} className="p-1 text-rose-600 hover:bg-rose-100 rounded text-xs">🗑️</button>}
+                              <button onClick={(e) => { e.stopPropagation(); startEditUser(u); }} className="w-10 h-10 inline-flex items-center justify-center text-indigo-600 hover:bg-indigo-100 rounded-xl text-sm">✏️</button>
+                              {u.role !== 'admin' && <button onClick={(e) => { e.stopPropagation(); deleteUser(u.id); }} className="w-10 h-10 inline-flex items-center justify-center text-rose-600 hover:bg-rose-100 rounded-xl text-sm">🗑️</button>}
                             </div>
                           </div>
                           <span className="text-xs">{u.roleLabel}</span>
@@ -1389,7 +1503,7 @@ export default function App() {
                               const isAdmin = user?.role === 'admin';
                               const isAllowed = isAdmin ? true : (userPermissions[selectedUserId]?.[perm.key] ?? DEFAULT_ROLE_PERMISSIONS[user?.role]?.[perm.key]);
                               return (
-                                <tr key={perm.key}><td className="p-2 sm:p-3">{perm.label}</td><td className="p-2 sm:p-3 text-center"><input type="checkbox" checked={isAllowed} onChange={() => toggleUserPermission(selectedUserId, perm.key)} disabled={isAdmin} className="w-4 h-4 sm:w-5 sm:h-5 accent-indigo-600" /></td></tr>
+                                <tr key={perm.key}><td className="p-2 sm:p-3">{perm.label}</td><td className="p-2 sm:p-3 text-center"><input type="checkbox" checked={isAllowed} onChange={() => toggleUserPermission(selectedUserId, perm.key)} disabled={isAdmin} className="w-6 h-6 accent-indigo-600" /></td></tr>
                               );
                             })}
                           </tbody>
@@ -1481,6 +1595,8 @@ export default function App() {
           )}
         </main>
       </div>
+
+      <BottomNav isDarkMode={isDarkMode} activeTab={activeTab} setActiveTab={setActiveTab} hasPermission={hasPermission} />
 
       {receiptData && (
         <ReceiptModal

@@ -26,11 +26,12 @@ export default function ClassroomsTab({
         </form>
       )}
     </div>
+    {classrooms.length === 0 && <div className={`p-10 rounded-3xl border border-dashed text-center ${isDarkMode ? 'border-slate-600 text-slate-400' : 'border-indigo-200 text-slate-500'}`}><p className="text-4xl mb-2">🏫</p><p className="font-bold">لسه ما فيش فصول</p><p className="text-sm mt-1">أضف أول فصل من النموذج اللي فوق.</p></div>}
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       {classrooms.map(cls => (
         <div key={cls.id} className={`p-4 sm:p-6 rounded-3xl border shadow-sm flex justify-between items-center ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
-          <div><h3 className="font-bold text-base sm:text-lg">{cls.name}</h3><p className="text-slate-400 text-xs mt-1">المشرفة: {cls.supervisor}</p></div>
-          {hasPermission('manageUsers') && <button onClick={() => deleteClassroom(cls.id)} className="text-rose-600 hover:bg-rose-50 p-2 rounded-xl">🗑️</button>}
+          <div><h3 className="font-extrabold text-base sm:text-lg">{cls.name}</h3><p className="text-slate-400 text-xs mt-1">المشرفة: {cls.supervisor}</p>{cls.ageGroup && <span className="inline-block mt-2 bg-amber-100 text-amber-800 text-[11px] font-bold px-2.5 py-1 rounded-full">{cls.ageGroup}</span>}</div>
+          {hasPermission('manageUsers') && <button onClick={() => deleteClassroom(cls.id)} className="text-rose-600 hover:bg-rose-50 w-11 h-11 flex items-center justify-center rounded-xl shrink-0" aria-label="حذف الفصل">🗑️</button>}
         </div>
       ))}
     </div>

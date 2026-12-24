@@ -24,8 +24,8 @@ export default function ReceiptModal({
         <div className="text-center mt-8 pt-4 border-t-2 border-dashed border-slate-300"><p className="text-[10px] sm:text-xs text-slate-400">شكراً لتعاملكم معنا.</p></div>
       </div>
       <div className="bg-slate-100 p-3 sm:p-4 flex gap-2">
-        <button onClick={printReceipt} className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 sm:py-2.5 rounded-xl transition shadow-md text-xs sm:text-sm">🖨️ طباعة</button>
-        <button onClick={onClose} className="flex-1 bg-white text-slate-600 border border-slate-300 font-bold py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm">إغلاق</button>
+        <button onClick={printReceipt} className="flex-1 min-h-[48px] bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold py-3 rounded-2xl transition shadow-soft text-sm">🖨️ طباعة</button>
+        <button onClick={onClose} className="flex-1 min-h-[48px] bg-white text-slate-600 border border-slate-300 font-extrabold py-3 rounded-2xl text-sm">إغلاق</button>
       </div>
     </div>
   </div>
