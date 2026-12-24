@@ -30,8 +30,9 @@ import VideosTab from './components/VideosTab.jsx';
 import ActivitiesTab from './components/ActivitiesTab.jsx';
 import ReceiptModal from './components/ReceiptModal.jsx';
 import BottomNav from './components/BottomNav.jsx';
+import StaffTab from './components/StaffTab.jsx';
 
-const DATA_COLLECTIONS = ['children', 'classrooms', 'revenues', 'expenses', 'videos', 'activities', 'attendanceLogs'];
+const DATA_COLLECTIONS = ['children', 'classrooms', 'revenues', 'expenses', 'videos', 'activities', 'attendanceLogs', 'staff', 'salaryPayments'];
 const DEFAULT_SETTINGS = { name: 'حضانة الأمل الخاصة', subTitle: 'نظام الإدارة الشاملة', logo: null };
 
 export default function App() {
@@ -98,6 +99,7 @@ export default function App() {
   const [reportToDate, setReportToDate] = useState('');
   const [reportChildId, setReportChildId] = useState('all');
   const [reportClassroom, setReportClassroom] = useState('all');
+  const [reportMonth, setReportMonth] = useState(() => new Date().toISOString().slice(0, 7));
   
   // فلاتر الحضور والبحث
   const [searchChildQuery, setSearchChildQuery] = useState('');
@@ -154,13 +156,16 @@ export default function App() {
     if (!currentUser) return false;
     if (currentUser.role === 'admin') return true;
     const perms = userPermissions[currentUser.id] || currentUser.permissions || DEFAULT_ROLE_PERMISSIONS[currentUser.role];
-    return perms?.[key] === true;
+    // Keys added after a user's permissions were stored (e.g. `staff`)
+    // fall back to the role default instead of silently turning off.
+    if (perms?.[key] === undefined) return DEFAULT_ROLE_PERMISSIONS[currentUser.role]?.[key] === true;
+    return perms[key] === true;
   };
 
   const toggleUserPermission = (userId, key) => {
     const user = users.find(u => u.id === userId);
     if (user && user.role === 'admin') return alert('لا يمكن تعديل صلاحيات المدير الأساسي!');
-    const userPerms = userPermissions[userId] || user.permissions || { ...DEFAULT_ROLE_PERMISSIONS[user.role] };
+    const userPerms = { ...DEFAULT_ROLE_PERMISSIONS[user.role], ...(userPermissions[userId] || user.permissions || {}) };
     const nextPerms = { ...userPerms, [key]: !userPerms[key] };
     setUserPermissions(prev => ({ ...prev, [userId]: nextPerms }));
     if (firebaseMode) {
@@ -246,6 +251,20 @@ export default function App() {
   const [newActivityCategory, setNewActivityCategory] = useState('إنجاز');
   const [newActivityTime, setNewActivityTime] = useState('');
 
+  const [staff, setStaff] = useState(() => {
+    if (firebaseMode) return []; // never seed sample data into Firestore
+    const saved = localStorage.getItem('nursery_staff');
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  const [salaryPayments, setSalaryPayments] = useState(() => {
+    if (firebaseMode) return []; // never seed sample data into Firestore
+    const saved = localStorage.getItem('nursery_salary_payments');
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  useEffect(() => { if (!firebaseMode) localStorage.setItem('nursery_staff', JSON.stringify(staff)); }, [staff, firebaseMode]);
+  useEffect(() => { if (!firebaseMode) localStorage.setItem('nursery_salary_payments', JSON.stringify(salaryPayments)); }, [salaryPayments, firebaseMode]);
   useEffect(() => { if (!firebaseMode) localStorage.setItem('nursery_children', JSON.stringify(children)); }, [children, firebaseMode]);
   useEffect(() => { if (!firebaseMode) localStorage.setItem('nursery_revenues', JSON.stringify(revenues)); }, [revenues, firebaseMode]);
   useEffect(() => { if (!firebaseMode) localStorage.setItem('nursery_expenses', JSON.stringify(expenses)); }, [expenses, firebaseMode]);
@@ -344,6 +363,8 @@ export default function App() {
       videos: setVideos,
       activities: setActivities,
       attendanceLogs: setAttendanceLogs,
+      staff: setStaff,
+      salaryPayments: setSalaryPayments,
     };
     const onError = () => alert('حصلت مشكلة أثناء مزامنة البيانات، تأكد من الاتصال بالإنترنت.');
     const unsubscribes = DATA_COLLECTIONS.map((name) =>
@@ -399,7 +420,7 @@ export default function App() {
 
   const handleExportData = () => {
     const safeUsers = users.map(({ password, passwordHash, passwordSalt, ...rest }) => rest);
-    const backupData = { users: safeUsers, children, revenues, expenses, classrooms, videos, activities, userPermissions, attendanceLogs, settings };
+    const backupData = { users: safeUsers, children, revenues, expenses, classrooms, videos, activities, userPermissions, attendanceLogs, staff, salaryPayments, settings };
     const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -425,6 +446,10 @@ export default function App() {
             (parsed[name] || []).forEach((item) => {
               const { id, ...data } = item;
               if (name === 'attendanceLogs' && data.childId !== undefined) data.childId = String(data.childId);
+              if (name === 'salaryPayments') {
+                if (data.staffId !== undefined) data.staffId = String(data.staffId);
+                if (data.expenseId !== undefined) data.expenseId = String(data.expenseId);
+              }
               batch.set(doc(db, name, id !== undefined ? String(id) : newDocId(name)), data);
             });
           });
@@ -442,6 +467,8 @@ export default function App() {
         if (parsed.users) setUsers(parsed.users);
         if (parsed.userPermissions) setUserPermissions(parsed.userPermissions);
         if (parsed.attendanceLogs) setAttendanceLogs(parsed.attendanceLogs);
+        if (parsed.staff) setStaff(parsed.staff);
+        if (parsed.salaryPayments) setSalaryPayments(parsed.salaryPayments);
         if (parsed.settings) setSettings(parsed.settings);
         alert('تم استرجاع كافة البيانات بنجاح تام! ✨');
       } catch (err) {
@@ -470,6 +497,25 @@ export default function App() {
   const presentCount = children.filter(c => c.status === 'present').length;
   const absentCount = children.filter(c => c.status === 'absent').length;
   const attendancePercentage = children.length === 0 ? 0 : Math.round((presentCount / children.length) * 100);
+
+  // Children with money still owed, using the same fee calculation as the
+  // fees tab (total due since joining minus what was paid).
+  const overdueChildren = children
+    .map((child) => ({ child, remaining: calculateTotalDueFee(child) - (Number(child.paidFee) || 0) }))
+    .filter((entry) => entry.remaining > 0)
+    .sort((a, b) => b.remaining - a.remaining);
+  const overdueTotal = overdueChildren.reduce((sum, entry) => sum + entry.remaining, 0);
+
+  // Monthly attendance summary per child for the reports tab.
+  const monthlyAttendanceRows = children
+    .filter((child) => reportClassroom === 'all' || child.classroom === reportClassroom)
+    .map((child) => {
+      const logs = attendanceLogs.filter((log) => String(log.childId) === String(child.id) && String(log.date || '').startsWith(reportMonth));
+      const present = logs.filter((log) => log.status === 'present').length;
+      const absent = logs.filter((log) => log.status === 'absent').length;
+      const total = present + absent;
+      return { child, present, absent, total, percentage: total === 0 ? null : Math.round((present / total) * 100) };
+    });
 
   const filteredLogs = attendanceLogs.filter(log => {
       const matchFrom = !reportFromDate || log.date >= reportFromDate;
@@ -553,6 +599,7 @@ export default function App() {
       try { await signOut(auth); } catch (err) { /* already signed out */ }
       setChildren([]); setClassrooms([]); setRevenues([]); setExpenses([]);
       setVideos([]); setActivities([]); setAttendanceLogs([]); setUsers([]);
+      setStaff([]); setSalaryPayments([]);
     }
     setIsLoggedIn(false);
     setCurrentUser(null);
@@ -849,6 +896,71 @@ export default function App() {
   const deleteRevenue = (id) => { if (window.confirm('حذف الإيراد؟')) { setRevenues(revenues.filter(c => c.id !== id)); firestoreDelete('revenues', id); } };
   const deleteVideo = (id) => { if (window.confirm('حذف الفيديو؟')) { setVideos(videos.filter(c => c.id !== id)); firestoreDelete('videos', id); } };
   const deleteActivity = (id) => { if (window.confirm('حذف النشاط؟')) { setActivities(activities.filter(c => c.id !== id)); firestoreDelete('activities', id); } };
+  const handleSaveStaff = (member) => {
+    if (member.id) {
+      const existing = staff.find((s) => s.id === member.id) || {};
+      const updated = { ...existing, ...member };
+      setStaff(staff.map((s) => (s.id === member.id ? updated : s)));
+      firestoreSave('staff', updated);
+      alert('تم تحديث بيانات الموظف بنجاح!');
+    } else {
+      const newMember = { ...member, id: firebaseMode ? newDocId('staff') : Date.now() };
+      setStaff([...staff, newMember]);
+      firestoreSave('staff', newMember);
+      alert('تم إضافة الموظف بنجاح!');
+    }
+  };
+
+  const deleteStaff = (id) => {
+    if (window.confirm('حذف الموظف؟ سجل رواتبه المصروفة هيفضل موجود في سجل الصرف والمصروفات.')) {
+      setStaff(staff.filter((s) => s.id !== id));
+      firestoreDelete('staff', id);
+    }
+  };
+
+  // Paying a salary records the payment AND a matching expense (category
+  // رواتب) so the accounting tab and reports stay consistent. Returns
+  // false when the user cancels (e.g. duplicate month warning).
+  const handlePaySalary = ({ staff: member, month, amount, date }) => {
+    if (!month || !(amount > 0)) { alert('اكتب شهر الراتب ومبلغ أكبر من صفر.'); return false; }
+    const duplicate = salaryPayments.some((p) => String(p.staffId) === String(member.id) && p.month === month);
+    if (duplicate && !window.confirm(`خد بالك: ${member.name} اتصرف له راتب شهر ${month} قبل كده. تصرف راتب تاني لنفس الشهر؟`)) {
+      return false;
+    }
+    const expense = {
+      id: firebaseMode ? newDocId('expenses') : Date.now(),
+      title: `راتب ${member.name} - ${month}`,
+      amount,
+      category: 'رواتب',
+      date,
+    };
+    const payment = {
+      id: firebaseMode ? newDocId('salaryPayments') : Date.now() + 1,
+      staffId: member.id,
+      staffName: member.name,
+      month,
+      amount,
+      date,
+      expenseId: expense.id,
+    };
+    setExpenses([...expenses, expense]);
+    firestoreSave('expenses', expense);
+    setSalaryPayments([...salaryPayments, payment]);
+    firestoreSave('salaryPayments', payment);
+    alert(`تم صرف راتب ${member.name} عن شهر ${month} بنجاح!`);
+    return true;
+  };
+
+  const deleteSalaryPayment = (payment) => {
+    if (!window.confirm(`حذف عملية صرف راتب ${payment.staffName} عن شهر ${payment.month}؟ هيتمسح معاها المصروف المرتبط بيها.`)) return;
+    setSalaryPayments(salaryPayments.filter((p) => p.id !== payment.id));
+    firestoreDelete('salaryPayments', payment.id);
+    if (payment.expenseId !== undefined && payment.expenseId !== null) {
+      setExpenses(expenses.filter((e) => String(e.id) !== String(payment.expenseId)));
+      firestoreDelete('expenses', payment.expenseId);
+    }
+  };
+
   const deleteUser = (id) => {
     if (window.confirm(firebaseMode ? 'حذف حساب المستخدم؟ هيتمنع من دخول النظام فورًا.' : 'حذف الحساب؟')) {
       if (firebaseMode) {
@@ -984,6 +1096,20 @@ export default function App() {
                 {hasPermission('viewFees') && <button onClick={() => setActiveTab('fees')} className="min-h-[48px] px-5 rounded-full bg-white border border-indigo-200 text-indigo-800 text-sm font-extrabold shadow-soft hover:bg-indigo-50 transition">💳 تحصيل الرسوم</button>}
                 {hasPermission('manageActivities') && <button onClick={() => setActiveTab('activities')} className="min-h-[48px] px-5 rounded-full bg-white border border-indigo-200 text-indigo-800 text-sm font-extrabold shadow-soft hover:bg-indigo-50 transition">📅 أنشطة اليوم</button>}
               </div>
+
+              {hasPermission('viewFees') && overdueChildren.length > 0 && (
+                <button onClick={() => setActiveTab('fees')} className="w-full text-right p-4 sm:p-6 rounded-3xl border-2 shadow-soft transition active:scale-[0.99] hover:shadow-lift bg-amber-50 border-amber-200">
+                  <span className="flex items-center justify-between gap-3">
+                    <span className="font-extrabold text-amber-800">⚠️ رسوم متأخرة: {overdueChildren.length} طفل عليهم متبقي</span>
+                    <span className="font-black text-amber-600 whitespace-nowrap">{overdueTotal} ج.م</span>
+                  </span>
+                  <span className="block text-xs sm:text-sm font-bold text-amber-700 mt-2 leading-6">
+                    {overdueChildren.slice(0, 5).map((entry) => `${entry.child.name} (${entry.remaining} ج.م)`).join(' • ')}
+                    {overdueChildren.length > 5 ? ` • و${overdueChildren.length - 5} كمان...` : ''}
+                  </span>
+                  <span className="block text-[11px] font-bold text-amber-500 mt-1">دوس هنا لفتح صفحة الرسوم والتحصيل</span>
+                </button>
+              )}
 
               {(hasPermission('viewAccounting') || hasPermission('viewFees')) ? (
                 <>
@@ -1419,8 +1545,47 @@ export default function App() {
                     </table>
                   </div>
                 </div>
+                <div className="mt-10">
+                  <h2 className="text-base sm:text-lg font-bold bg-indigo-50 p-2 mb-4 print:bg-transparent print:border-b">3. تقرير الحضور الشهري - {reportMonth}</h2>
+                  <div className="flex flex-col sm:flex-row gap-3 items-end mb-4 print:hidden">
+                    <div className="flex flex-col gap-1 w-full sm:w-auto">
+                      <label className="text-xs font-bold">الشهر</label>
+                      <input type="month" value={reportMonth} onChange={(e) => setReportMonth(e.target.value)} className="min-h-[44px] px-3 py-2 border border-slate-300 rounded-xl text-sm w-full" />
+                    </div>
+                    <p className="text-xs text-slate-500 font-bold pb-2">بيتحسب من سجل الحضور، وبيتفلتر بالفصل المختار فوق لو اخترت فصل معين.</p>
+                  </div>
+                  <div className="overflow-x-auto print:overflow-visible">
+                    <table className="w-full text-right border-collapse border border-slate-300 sm:min-w-[480px]">
+                      <thead><tr className="bg-slate-100 text-xs sm:text-sm"><th className="p-2 border">الطفل</th><th className="p-2 border">الفصل</th><th className="p-2 border">أيام الحضور</th><th className="p-2 border">أيام الغياب</th><th className="p-2 border">نسبة الحضور</th></tr></thead>
+                      <tbody className="text-xs sm:text-sm">
+                        {monthlyAttendanceRows.map((row) => (
+                          <tr key={row.child.id}>
+                            <td className="p-2 border font-bold">{row.child.name}</td>
+                            <td className="p-2 border">{row.child.classroom || '-'}</td>
+                            <td className="p-2 border font-bold text-emerald-600">{row.present}</td>
+                            <td className="p-2 border font-bold text-rose-600">{row.absent}</td>
+                            <td className="p-2 border font-bold">{row.percentage === null ? 'لا توجد سجلات' : `${row.percentage}%`}</td>
+                          </tr>
+                        ))}
+                        {monthlyAttendanceRows.length === 0 && (<tr><td colSpan="5" className="p-4 text-center">لا يوجد أطفال مطابقين للفلتر.</td></tr>)}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
             </div>
+          )}
+
+          {activeTab === 'staff' && hasPermission('staff') && (
+            <StaffTab
+              isDarkMode={isDarkMode}
+              staff={staff}
+              salaryPayments={salaryPayments}
+              onSaveStaff={handleSaveStaff}
+              onDeleteStaff={deleteStaff}
+              onPaySalary={handlePaySalary}
+              onDeleteSalaryPayment={deleteSalaryPayment}
+            />
           )}
 
           {activeTab === 'classrooms' && hasPermission('manageClassrooms') && (

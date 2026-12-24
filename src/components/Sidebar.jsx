@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   LayoutDashboard, Baby, School, ClipboardCheck, Wallet, ReceiptText,
-  FileBarChart, CalendarDays, MonitorPlay, ShieldCheck, Settings,
+  FileBarChart, CalendarDays, MonitorPlay, ShieldCheck, Settings, Users,
 } from 'lucide-react';
 
 // Desktop sidebar. On phones the BottomNav takes over.
@@ -13,6 +13,7 @@ const ITEMS = [
   { tab: 'fees', label: 'الرسوم والتحصيل', icon: Wallet, permission: 'viewFees' },
   { tab: 'accounting', label: 'الإيرادات والمصروفات', icon: ReceiptText, permission: 'viewAccounting' },
   { tab: 'reports', label: 'التقارير الشاملة', icon: FileBarChart, permission: 'viewReports' },
+  { tab: 'staff', label: 'الموظفون والرواتب', icon: Users, permission: 'staff' },
   { tab: 'activities', label: 'الأنشطة اليومية', icon: CalendarDays, permission: 'manageActivities' },
   { tab: 'videos', label: 'الفيديوهات التعليمية', icon: MonitorPlay, permission: 'manageVideos' },
   { tab: 'permissions', label: 'إدارة الصلاحيات والمستخدمين', icon: ShieldCheck, permission: 'manageUsers' },
