@@ -194,7 +194,7 @@ export default function App() {
   
   const [newChildName, setNewChildName] = useState('');
   const [newChildDob, setNewChildDob] = useState('');
-  const [newChildJoinDate, setNewChildJoinDate] = useState('');
+  const [newChildJoinDate, setNewChildJoinDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [newChildPhone, setNewChildPhone] = useState('');
   const [newChildClassroom, setNewChildClassroom] = useState('');
   const [newChildMonthlyFee, setNewChildMonthlyFee] = useState('');
@@ -693,7 +693,7 @@ export default function App() {
 
   const cancelEditChild = () => {
     setEditingChildId(null);
-    setNewChildName(''); setNewChildDob(''); setNewChildJoinDate(''); setNewChildPhone(''); setNewChildMonthlyFee(''); setNewChildAllergies(''); setNewChildEmergencyContact('');
+    setNewChildName(''); setNewChildDob(''); setNewChildJoinDate(new Date().toISOString().split('T')[0]); setNewChildPhone(''); setNewChildMonthlyFee(''); setNewChildAllergies(''); setNewChildEmergencyContact('');
     setChildSafety(EMPTY_SAFETY);
   };
 
@@ -718,7 +718,7 @@ export default function App() {
       };
       setChildren([...children, newChild]);
       firestoreSave('children', newChild);
-      setNewChildName(''); setNewChildDob(''); setNewChildJoinDate(''); setNewChildPhone(''); setNewChildMonthlyFee(''); setNewChildAllergies(''); setNewChildEmergencyContact('');
+      setNewChildName(''); setNewChildDob(''); setNewChildJoinDate(new Date().toISOString().split('T')[0]); setNewChildPhone(''); setNewChildMonthlyFee(''); setNewChildAllergies(''); setNewChildEmergencyContact('');
       setChildSafety(EMPTY_SAFETY);
       alert('تم إضافة الطفل بنجاح!');
     }
@@ -1255,11 +1255,11 @@ export default function App() {
                 <div className={`p-4 sm:p-6 rounded-3xl border shadow-sm print:hidden ${editingChildId ? 'border-indigo-400 bg-indigo-50/30' : isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
                   <h2 className="text-lg font-bold mb-4">{editingChildId ? '✏️ تعديل بيانات الطفل' : 'إضافة طفل جديد'}</h2>
                   <form onSubmit={handleSaveChild} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-                    <input type="text" value={newChildName} onChange={(e) => setNewChildName(e.target.value)} placeholder="اسم الطفل..." className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700 border-slate-600' : 'border-slate-300'}`} required />
-                    <input type="date" value={newChildDob} onChange={(e) => setNewChildDob(e.target.value)} className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700 border-slate-600' : 'border-slate-300'}`} required />
-                    <input type="date" value={newChildJoinDate} onChange={(e) => setNewChildJoinDate(e.target.value)} className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700 border-slate-600' : 'border-slate-300'}`} required />
-                    <input type="tel" value={newChildPhone} onChange={(e) => setNewChildPhone(e.target.value)} placeholder="رقم ولي الأمر..." className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700 border-slate-600' : 'border-slate-300'}`} required />
-                    <input type="number" value={newChildMonthlyFee} onChange={(e) => setNewChildMonthlyFee(e.target.value)} placeholder="القسط الشهري..." className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700 border-slate-600' : 'border-slate-300'}`} required />
+                    <label className="block"><span className="block text-xs font-bold mb-1">اسم الطفل *</span><input type="text" value={newChildName} onChange={(e) => setNewChildName(e.target.value)} placeholder="اسم الطفل..." className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700 border-slate-600' : 'border-slate-300'}`} required /></label>
+                    <label className="block"><span className="block text-xs font-bold mb-1">تاريخ ميلاد الطفل *</span><input type="date" value={newChildDob} onChange={(e) => setNewChildDob(e.target.value)} className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700 border-slate-600' : 'border-slate-300'}`} required /></label>
+                    <label className="block"><span className="block text-xs font-bold mb-1">تاريخ الالتحاق بالحضانة *</span><input type="date" value={newChildJoinDate} onChange={(e) => setNewChildJoinDate(e.target.value)} className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700 border-slate-600' : 'border-slate-300'}`} required /></label>
+                    <label className="block"><span className="block text-xs font-bold mb-1">رقم ولي الأمر (واتساب) *</span><input type="tel" value={newChildPhone} onChange={(e) => setNewChildPhone(e.target.value)} placeholder="01xxxxxxxxx" className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700 border-slate-600' : 'border-slate-300'}`} required /></label>
+                    <label className="block"><span className="block text-xs font-bold mb-1">القسط الشهري (جنيه) *</span><input type="number" value={newChildMonthlyFee} onChange={(e) => setNewChildMonthlyFee(e.target.value)} placeholder="مثال: 500" className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700 border-slate-600' : 'border-slate-300'}`} required /></label>
                     <select value={newChildClassroom} onChange={(e) => setNewChildClassroom(e.target.value)} className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700 border-slate-600' : 'border-slate-300'}`}>
                       {classrooms.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
                     </select>
