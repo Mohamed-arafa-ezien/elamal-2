@@ -2,14 +2,64 @@
 <html lang="ar" dir="rtl">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>حضانة الأمل الخاصة ثنائية اللغة - بصنبو</title>
+    <meta name="description" content="نظام إدارة حضانة الأمل: الأطفال، الحضور، الرسوم والأنشطة من موبايلك." />
+    <meta name="theme-color" content="#0a6352" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="apple-touch-icon" href="./icons/icon.svg" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="حضانة الأمل" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <script type="module" crossorigin src="./assets/index-lZ7q7xv5.js"></script>
+    <script>
+      // Brand identity: deep teal primary (mapped onto the indigo scale the
+      // markup already uses), warm amber accent, warm neutrals.
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: { sans: ['Cairo', 'system-ui', 'sans-serif'] },
+            colors: {
+              indigo: {
+                50: '#e9f5f1', 100: '#d2ebe3', 200: '#a5d7c8', 300: '#74bda7',
+                400: '#439f86', 500: '#1d876c', 600: '#0b7560', 700: '#0a6352',
+                800: '#084f42', 900: '#063d34',
+              },
+              cream: '#fffaf2',
+            },
+            boxShadow: {
+              soft: '0 2px 14px rgba(6, 61, 52, 0.08)',
+              lift: '0 10px 30px rgba(6, 61, 52, 0.14)',
+            },
+          },
+        },
+      };
+    </script>
+    <style>
+      html { -webkit-tap-highlight-color: transparent; }
+      body { font-family: 'Cairo', system-ui, sans-serif; background: #fffaf2; }
+      input, select, textarea { min-height: 44px; }
+      @media (max-width: 767px) {
+        input, select, textarea { font-size: 16px !important; }
+      }
+      button, label { touch-action: manipulation; }
+      input:focus, select:focus, textarea:focus {
+        outline: none;
+        border-color: #1d876c !important;
+        box-shadow: 0 0 0 3px rgba(29, 135, 108, 0.18);
+      }
+      ::-webkit-scrollbar { height: 6px; width: 6px; }
+      ::-webkit-scrollbar-thumb { background: #a5d7c8; border-radius: 999px; }
+      .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+    </style>
+    <script type="module" crossorigin src="./assets/index-DH0TnM6u.js"></script>
   </head>
-  <body class="bg-slate-50">
+  <body class="bg-cream">
     <div id="root"></div>
   </body>
 </html>
