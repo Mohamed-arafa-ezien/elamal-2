@@ -1,6 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { PERMISSION_LIST, DEFAULT_ROLE_PERMISSIONS } from './lib/permissions.js';
 import { createPasswordRecord, verifyPassword, MIN_PASSWORD_LENGTH } from './lib/passwords.js';
+import { initializeApp, deleteApp } from 'firebase/app';
+import {
+  createUserWithEmailAndPassword,
+  getAuth,
+  onAuthStateChanged,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signOut,
+  updateProfile,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  onSnapshot,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import { auth, db, firebaseConfig, isFirebaseConfigured } from './lib/firebase.js';
 import LoginScreen from './components/LoginScreen.jsx';
 import Header from './components/Header.jsx';
 import Sidebar from './components/Sidebar.jsx';
@@ -9,8 +30,19 @@ import VideosTab from './components/VideosTab.jsx';
 import ActivitiesTab from './components/ActivitiesTab.jsx';
 import ReceiptModal from './components/ReceiptModal.jsx';
 
+const DATA_COLLECTIONS = ['children', 'classrooms', 'revenues', 'expenses', 'videos', 'activities', 'attendanceLogs'];
+const DEFAULT_SETTINGS = { name: 'حضانة الأمل الخاصة', subTitle: 'نظام الإدارة الشاملة', logo: null };
+
 export default function App() {
+  // Firebase mode: shared online data + email/password login.
+  // Local mode (no Firebase config): original localStorage behavior.
+  const firebaseMode = isFirebaseConfigured;
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [authLoading, setAuthLoading] = useState(firebaseMode);
+  const [authError, setAuthError] = useState('');
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const setupInProgressRef = useRef(false);
+  const settingsWriteTimerRef = useRef(null);
   const [currentUser, setCurrentUser] = useState(null);
   const [usernameInput, setUsernameInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
@@ -22,24 +54,39 @@ export default function App() {
   
   // ✅ إعدادات المؤسسة
   const [settings, setSettings] = useState(() => {
+    if (firebaseMode) return { ...DEFAULT_SETTINGS };
     const saved = localStorage.getItem('nursery_settings');
-    return saved ? JSON.parse(saved) : { 
-      name: 'حضانة الأمل الخاصة', 
-      subTitle: 'نظام الإدارة الشاملة', 
-      logo: null 
-    };
+    return saved ? JSON.parse(saved) : { ...DEFAULT_SETTINGS };
   });
 
   useEffect(() => {
-    localStorage.setItem('nursery_settings', JSON.stringify(settings));
-  }, [settings]);
+    if (!firebaseMode) localStorage.setItem('nursery_settings', JSON.stringify(settings));
+  }, [settings, firebaseMode]);
+
+  // Single entry point for settings changes so Firebase mode syncs them.
+  const updateSettings = (next) => {
+    setSettings(next);
+    if (firebaseMode) {
+      // Debounce: settings inputs fire on every keystroke.
+      clearTimeout(settingsWriteTimerRef.current);
+      settingsWriteTimerRef.current = setTimeout(() => {
+        setDoc(doc(db, 'settings', 'main'), next).catch(() => alert('حصلت مشكلة أثناء حفظ الإعدادات، جرّب تاني.'));
+      }, 800);
+    }
+  };
 
   const handleLogoUpload = (e) => {
     const file = e.target.files[0];
     if (file) {
       const reader = new FileReader();
       reader.onloadend = () => {
-        setSettings({ ...settings, logo: reader.result });
+        // The logo lives inside the settings document; Firestore documents
+        // cap at 1MiB and there is no file storage on the free plan.
+        if (typeof reader.result === 'string' && reader.result.length > 700 * 1024) {
+          alert('الصورة كبيرة قوي، اختار صورة أصغر (أقل من 700 كيلوبايت تقريبًا).');
+          return;
+        }
+        updateSettings({ ...settings, logo: reader.result });
       };
       reader.readAsDataURL(file);
     }
@@ -64,6 +111,7 @@ export default function App() {
   const [editingUserId, setEditingUserId] = useState(null);
 
   const [users, setUsers] = useState(() => {
+    if (firebaseMode) return [];
     const saved = localStorage.getItem('nursery_users');
     // No default accounts: the first run asks the owner to create the
     // admin account with their own password.
@@ -71,6 +119,7 @@ export default function App() {
   });
 
   const [userPermissions, setUserPermissions] = useState(() => {
+    if (firebaseMode) return {};
     const saved = localStorage.getItem('nursery_user_permissions');
     if (saved) return JSON.parse(saved);
     const initialPerms = {};
@@ -81,6 +130,7 @@ export default function App() {
   const [selectedUserId, setSelectedUserId] = useState(null);
 
   const [attendanceLogs, setAttendanceLogs] = useState(() => {
+    if (firebaseMode) return []; // never seed sample data into Firestore
     const saved = localStorage.getItem('nursery_attendance_logs');
     if (saved) return JSON.parse(saved);
     const today = new Date().toISOString().split('T')[0];
@@ -94,25 +144,29 @@ export default function App() {
     ];
   });
 
-  useEffect(() => { localStorage.setItem('nursery_users', JSON.stringify(users)); }, [users]);
-  useEffect(() => { localStorage.setItem('nursery_user_permissions', JSON.stringify(userPermissions)); }, [userPermissions]);
-  useEffect(() => { localStorage.setItem('nursery_attendance_logs', JSON.stringify(attendanceLogs)); }, [attendanceLogs]);
+  useEffect(() => { if (!firebaseMode) localStorage.setItem('nursery_users', JSON.stringify(users)); }, [users, firebaseMode]);
+  useEffect(() => { if (!firebaseMode) localStorage.setItem('nursery_user_permissions', JSON.stringify(userPermissions)); }, [userPermissions, firebaseMode]);
+  useEffect(() => { if (!firebaseMode) localStorage.setItem('nursery_attendance_logs', JSON.stringify(attendanceLogs)); }, [attendanceLogs, firebaseMode]);
   useEffect(() => { setIsMounted(true); }, []);
 
   const hasPermission = (key) => {
     if (!currentUser) return false;
     if (currentUser.role === 'admin') return true;
-    const perms = userPermissions[currentUser.id] || DEFAULT_ROLE_PERMISSIONS[currentUser.role];
+    const perms = userPermissions[currentUser.id] || currentUser.permissions || DEFAULT_ROLE_PERMISSIONS[currentUser.role];
     return perms?.[key] === true;
   };
 
   const toggleUserPermission = (userId, key) => {
     const user = users.find(u => u.id === userId);
     if (user && user.role === 'admin') return alert('لا يمكن تعديل صلاحيات المدير الأساسي!');
-    setUserPermissions(prev => {
-      const userPerms = prev[userId] || { ...DEFAULT_ROLE_PERMISSIONS[user.role] };
-      return { ...prev, [userId]: { ...userPerms, [key]: !userPerms[key] } };
-    });
+    const userPerms = userPermissions[userId] || user.permissions || { ...DEFAULT_ROLE_PERMISSIONS[user.role] };
+    const nextPerms = { ...userPerms, [key]: !userPerms[key] };
+    setUserPermissions(prev => ({ ...prev, [userId]: nextPerms }));
+    if (firebaseMode) {
+      // Permissions live on the user profile document in Firebase mode.
+      updateDoc(doc(db, 'users', String(userId)), { permissions: nextPerms })
+        .catch(() => alert('حصلت مشكلة أثناء حفظ الصلاحيات، جرّب تاني.'));
+    }
   };
 
   const [newUsername, setNewUsername] = useState('');
@@ -121,6 +175,7 @@ export default function App() {
   const [newRole, setNewRole] = useState('teacher');
 
   const [children, setChildren] = useState(() => {
+    if (firebaseMode) return []; // never seed sample data into Firestore
     const saved = localStorage.getItem('nursery_children');
     return saved ? JSON.parse(saved) : [
       { id: 1, name: "يوسف محمد", dob: "2022-05-10", joinDate: "2026-08-01", phone: "01012345678", classroom: "فصل الزهور", status: "present", checkIn: "07:45 ص", monthlyFee: 1000, paidFee: 2000, bloodType: "O+", allergies: "لا يوجد", emergencyContact: "01000000000" },
@@ -140,6 +195,7 @@ export default function App() {
   const [newChildEmergencyContact, setNewChildEmergencyContact] = useState('');
 
   const [revenues, setRevenues] = useState(() => {
+    if (firebaseMode) return []; // never seed sample data into Firestore
     const saved = localStorage.getItem('nursery_revenues');
     return saved ? JSON.parse(saved) : [
       { id: 1, title: "تحصيل رسوم - يوسف محمد", amount: 1000, date: "2026-08-01" },
@@ -148,6 +204,7 @@ export default function App() {
   });
 
   const [expenses, setExpenses] = useState(() => {
+    if (firebaseMode) return []; // never seed sample data into Firestore
     const saved = localStorage.getItem('nursery_expenses');
     return saved ? JSON.parse(saved) : [
       { id: 1, title: "أجور ورواتب المعلمات", amount: 1500, category: "أجور ورواتب", date: "2026-10-01" },
@@ -159,6 +216,7 @@ export default function App() {
   const [newExpenseCategory, setNewExpenseCategory] = useState('أجور ورواتب');
 
   const [classrooms, setClassrooms] = useState(() => {
+    if (firebaseMode) return []; // never seed sample data into Firestore
     const saved = localStorage.getItem('nursery_classrooms');
     return saved ? JSON.parse(saved) : [
       { id: 1, name: "فصل البراعم", supervisor: "أستاذة فاطمة", ageGroup: "سنة إلى سنتين" },
@@ -170,6 +228,7 @@ export default function App() {
   const [newClassroomAge, setNewClassroomAge] = useState('');
 
   const [videos, setVideos] = useState(() => {
+    if (firebaseMode) return []; // never seed sample data into Firestore
     const saved = localStorage.getItem('nursery_videos');
     return saved ? JSON.parse(saved) : [{ id: 1, title: "تعليم الحروف العربية للأطفال", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", category: "تعليمي" }];
   });
@@ -178,6 +237,7 @@ export default function App() {
   const [newVideoCategory, setNewVideoCategory] = useState('تعليمي');
 
   const [activities, setActivities] = useState(() => {
+    if (firebaseMode) return []; // never seed sample data into Firestore
     const saved = localStorage.getItem('nursery_activities');
     return saved ? JSON.parse(saved) : [{ id: 1, title: "نشاط الرسم والتلوين", category: "إنجاز", classroom: "فصل الزهور", time: "09:00 صباحاً" }];
   });
@@ -185,12 +245,137 @@ export default function App() {
   const [newActivityCategory, setNewActivityCategory] = useState('إنجاز');
   const [newActivityTime, setNewActivityTime] = useState('');
 
-  useEffect(() => { localStorage.setItem('nursery_children', JSON.stringify(children)); }, [children]);
-  useEffect(() => { localStorage.setItem('nursery_revenues', JSON.stringify(revenues)); }, [revenues]);
-  useEffect(() => { localStorage.setItem('nursery_expenses', JSON.stringify(expenses)); }, [expenses]);
-  useEffect(() => { localStorage.setItem('nursery_classrooms', JSON.stringify(classrooms)); }, [classrooms]);
-  useEffect(() => { localStorage.setItem('nursery_videos', JSON.stringify(videos)); }, [videos]);
-  useEffect(() => { localStorage.setItem('nursery_activities', JSON.stringify(activities)); }, [activities]);
+  useEffect(() => { if (!firebaseMode) localStorage.setItem('nursery_children', JSON.stringify(children)); }, [children, firebaseMode]);
+  useEffect(() => { if (!firebaseMode) localStorage.setItem('nursery_revenues', JSON.stringify(revenues)); }, [revenues, firebaseMode]);
+  useEffect(() => { if (!firebaseMode) localStorage.setItem('nursery_expenses', JSON.stringify(expenses)); }, [expenses, firebaseMode]);
+  useEffect(() => { if (!firebaseMode) localStorage.setItem('nursery_classrooms', JSON.stringify(classrooms)); }, [classrooms, firebaseMode]);
+  useEffect(() => { if (!firebaseMode) localStorage.setItem('nursery_videos', JSON.stringify(videos)); }, [videos, firebaseMode]);
+  useEffect(() => { if (!firebaseMode) localStorage.setItem('nursery_activities', JSON.stringify(activities)); }, [activities, firebaseMode]);
+
+  // --- Firestore write helpers (no-ops in local mode) ---
+  const newDocId = (collectionName) => doc(collection(db, collectionName)).id;
+  const firestoreSave = (collectionName, item) => {
+    if (!firebaseMode) return Promise.resolve();
+    const { id, ...data } = item;
+    return setDoc(doc(db, collectionName, String(id)), data)
+      .catch(() => alert('حصلت مشكلة أثناء الحفظ على الإنترنت، تأكد من الاتصال وجرّب تاني.'));
+  };
+  const firestoreDelete = (collectionName, id) => {
+    if (!firebaseMode) return Promise.resolve();
+    return deleteDoc(doc(db, collectionName, String(id)))
+      .catch(() => alert('حصلت مشكلة أثناء الحذف على الإنترنت، تأكد من الاتصال وجرّب تاني.'));
+  };
+
+  // --- Firebase: first-run check + auth state + profile loading ---
+  useEffect(() => {
+    if (!firebaseMode) return undefined;
+    let cancelled = false;
+    getDoc(doc(db, 'meta', 'setup'))
+      .then((snap) => { if (!cancelled) setNeedsSetup(!snap.exists()); })
+      .catch(() => {
+        if (!cancelled) setAuthError('مش قادر أوصل لقاعدة البيانات. تأكد إن Firestore اتعملت وقواعد الأمان اتنشرت في مشروع Firebase.');
+      });
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (cancelled) return;
+      if (!firebaseUser) {
+        setCurrentUser(null);
+        setIsLoggedIn(false);
+        setAuthLoading(false);
+        return;
+      }
+      try {
+        let profileSnap = await getDoc(doc(db, 'users', firebaseUser.uid));
+        // First-admin creation signs in before the profile document is
+        // written; give it a few seconds instead of signing back out.
+        for (let attempt = 0; attempt < 20 && !profileSnap.exists() && setupInProgressRef.current; attempt += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          if (cancelled) return;
+          profileSnap = await getDoc(doc(db, 'users', firebaseUser.uid));
+        }
+        if (cancelled) return;
+        if (profileSnap.exists()) {
+          setCurrentUser({ id: firebaseUser.uid, ...profileSnap.data() });
+          setIsLoggedIn(true);
+          setActiveTab('dashboard');
+        } else {
+          // Recovery: first admin claimed setup but the profile write was
+          // interrupted. The setup doc names this uid, so rules allow
+          // creating the admin profile now.
+          const setupSnap = await getDoc(doc(db, 'meta', 'setup'));
+          if (!cancelled && setupSnap.exists() && setupSnap.data().adminUid === firebaseUser.uid) {
+            const profile = {
+              name: firebaseUser.displayName || 'مدير النظام',
+              email: firebaseUser.email,
+              role: 'admin',
+              roleLabel: 'مدير النظام',
+              permissions: { ...DEFAULT_ROLE_PERMISSIONS.admin },
+            };
+            await setDoc(doc(db, 'users', firebaseUser.uid), profile);
+            if (cancelled) return;
+            setCurrentUser({ id: firebaseUser.uid, ...profile });
+            setIsLoggedIn(true);
+            setActiveTab('dashboard');
+          } else if (!cancelled) {
+            setAuthError('الحساب ده مش مربوط بملف مستخدم في النظام. كلّم مدير النظام.');
+            await signOut(auth);
+            setCurrentUser(null);
+            setIsLoggedIn(false);
+          }
+        }
+      } catch (err) {
+        if (!cancelled) setAuthError('حصلت مشكلة أثناء تسجيل الدخول، جرّب تاني.');
+      } finally {
+        if (!cancelled) setAuthLoading(false);
+      }
+    });
+    return () => { cancelled = true; unsubscribe(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firebaseMode]);
+
+  // --- Firebase: realtime data sync for the signed-in user ---
+  useEffect(() => {
+    if (!firebaseMode || !currentUser) return undefined;
+    const setters = {
+      children: setChildren,
+      classrooms: setClassrooms,
+      revenues: setRevenues,
+      expenses: setExpenses,
+      videos: setVideos,
+      activities: setActivities,
+      attendanceLogs: setAttendanceLogs,
+    };
+    const onError = () => alert('حصلت مشكلة أثناء مزامنة البيانات، تأكد من الاتصال بالإنترنت.');
+    const unsubscribes = DATA_COLLECTIONS.map((name) =>
+      onSnapshot(collection(db, name), (snap) => {
+        setters[name](snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }, onError)
+    );
+    unsubscribes.push(onSnapshot(doc(db, 'settings', 'main'), (snap) => {
+      if (snap.exists()) setSettings({ ...DEFAULT_SETTINGS, ...snap.data() });
+    }, onError));
+    unsubscribes.push(onSnapshot(doc(db, 'users', String(currentUser.id)), (snap) => {
+      if (!snap.exists()) {
+        alert('تم إلغاء حسابك من النظام، هيتم تسجيل خروجك.');
+        signOut(auth).catch(() => {});
+        return;
+      }
+      setCurrentUser((prev) => (prev ? { ...prev, ...snap.data(), id: prev.id } : prev));
+    }, onError));
+    if (currentUser.role === 'admin') {
+      unsubscribes.push(onSnapshot(collection(db, 'users'), (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setUsers(list);
+        const perms = {};
+        list.forEach((u) => { perms[u.id] = u.permissions || { ...DEFAULT_ROLE_PERMISSIONS[u.role] }; });
+        setUserPermissions(perms);
+      }, onError));
+    } else {
+      setUsers([currentUser]);
+      setUserPermissions({ [currentUser.id]: currentUser.permissions || { ...DEFAULT_ROLE_PERMISSIONS[currentUser.role] } });
+    }
+    return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firebaseMode, currentUser?.id, currentUser?.role]);
 
   const downloadCSV = (data, filename, headers) => {
     const csvRows = [];
@@ -227,9 +412,26 @@ export default function App() {
     const file = e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       try {
         const parsed = JSON.parse(event.target.result);
+        if (firebaseMode) {
+          // Write data collections to Firestore. User accounts are not
+          // imported: they are tied to Firebase Auth uids, so they must be
+          // created from the permissions tab instead.
+          const batch = writeBatch(db);
+          DATA_COLLECTIONS.forEach((name) => {
+            (parsed[name] || []).forEach((item) => {
+              const { id, ...data } = item;
+              if (name === 'attendanceLogs' && data.childId !== undefined) data.childId = String(data.childId);
+              batch.set(doc(db, name, id !== undefined ? String(id) : newDocId(name)), data);
+            });
+          });
+          if (parsed.settings) batch.set(doc(db, 'settings', 'main'), parsed.settings);
+          await batch.commit();
+          alert('تم استرجاع البيانات على الإنترنت بنجاح! ✨ ملحوظة: حسابات المستخدمين ما بتتستوردش، بتتعمل من قسم الصلاحيات.');
+          return;
+        }
         if (parsed.children) setChildren(parsed.children);
         if (parsed.revenues) setRevenues(parsed.revenues);
         if (parsed.expenses) setExpenses(parsed.expenses);
@@ -271,8 +473,8 @@ export default function App() {
   const filteredLogs = attendanceLogs.filter(log => {
       const matchFrom = !reportFromDate || log.date >= reportFromDate;
       const matchTo = !reportToDate || log.date <= reportToDate;
-      const matchChild = reportChildId === 'all' || log.childId === Number(reportChildId);
-      const childInfo = children.find(c => c.id === log.childId);
+      const matchChild = reportChildId === 'all' || String(log.childId) === String(reportChildId);
+      const childInfo = children.find(c => String(c.id) === String(log.childId));
       const matchClassroom = reportClassroom === 'all' || childInfo?.classroom === reportClassroom;
       return matchFrom && matchTo && matchChild && matchClassroom;
     }).sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -304,6 +506,17 @@ export default function App() {
 
   const handleLogin = async (e) => {
     e.preventDefault();
+    setAuthError('');
+    if (firebaseMode) {
+      try {
+        await signInWithEmailAndPassword(auth, usernameInput.trim(), passwordInput);
+        setPasswordInput('');
+        // onAuthStateChanged loads the profile and opens the app.
+      } catch (err) {
+        alert('البريد الإلكتروني أو كلمة المرور غير صحيحة!');
+      }
+      return;
+    }
     const candidate = users.find(u => u.username === usernameInput.trim());
     if (candidate && await verifyPassword(candidate, passwordInput)) {
       let loggedInUser = candidate;
@@ -324,8 +537,62 @@ export default function App() {
     }
   };
 
+  const handleForgotPassword = async () => {
+    if (!usernameInput.trim()) return alert('اكتب بريدك الإلكتروني الأول، وبعدين دوس نسيت كلمة المرور.');
+    try {
+      await sendPasswordResetEmail(auth, usernameInput.trim());
+      alert('اتبعت لك رابط إعادة تعيين كلمة المرور على بريدك الإلكتروني.');
+    } catch (err) {
+      alert('مش قادر أبعت رابط إعادة التعيين، تأكد من البريد الإلكتروني.');
+    }
+  };
+
+  const handleLogout = async () => {
+    if (firebaseMode) {
+      try { await signOut(auth); } catch (err) { /* already signed out */ }
+      setChildren([]); setClassrooms([]); setRevenues([]); setExpenses([]);
+      setVideos([]); setActivities([]); setAttendanceLogs([]); setUsers([]);
+    }
+    setIsLoggedIn(false);
+    setCurrentUser(null);
+  };
+
   const handleCreateAdmin = async (e) => {
     e.preventDefault();
+    if (passwordInput.length < MIN_PASSWORD_LENGTH) {
+      return alert(`كلمة المرور لازم تكون ${MIN_PASSWORD_LENGTH} حروف على الأقل!`);
+    }
+    if (firebaseMode) {
+      setupInProgressRef.current = true;
+      try {
+        const credential = await createUserWithEmailAndPassword(auth, usernameInput.trim(), passwordInput);
+        const uid = credential.user.uid;
+        await updateProfile(credential.user, { displayName: setupName.trim() });
+        // Claim first-run setup, then create the admin profile. Rules only
+        // allow this while meta/setup does not exist, and only for the uid
+        // recorded there. If two people race, the first claim wins and the
+        // other account ends up with no profile and no data access.
+        await setDoc(doc(db, 'meta', 'setup'), { adminUid: uid, createdAt: new Date().toISOString() });
+        await setDoc(doc(db, 'users', uid), {
+          name: setupName.trim(),
+          email: usernameInput.trim(),
+          role: 'admin',
+          roleLabel: 'مدير النظام',
+          permissions: { ...DEFAULT_ROLE_PERMISSIONS.admin },
+        });
+        await setDoc(doc(db, 'settings', 'main'), { ...DEFAULT_SETTINGS });
+        setNeedsSetup(false);
+        setPasswordInput('');
+        // onAuthStateChanged loads the profile and opens the app.
+      } catch (err) {
+        alert(err?.code === 'auth/email-already-in-use'
+          ? 'البريد الإلكتروني ده مسجل بالفعل، جرّب تسجل دخول.'
+          : 'حصلت مشكلة أثناء إنشاء حساب المدير، جرّب تاني.');
+      } finally {
+        setupInProgressRef.current = false;
+      }
+      return;
+    }
     if (passwordInput.length < MIN_PASSWORD_LENGTH) {
       return alert(`كلمة المرور لازم تكون ${MIN_PASSWORD_LENGTH} حروف على الأقل!`);
     }
@@ -369,20 +636,24 @@ export default function App() {
   const handleSaveChild = (e) => {
     e.preventDefault();
     if (editingChildId) {
-      setChildren(children.map(c => c.id === editingChildId ? { 
-        ...c, name: newChildName, dob: newChildDob, joinDate: newChildJoinDate, phone: newChildPhone, 
-        classroom: newChildClassroom, monthlyFee: Number(newChildMonthlyFee), bloodType: newChildBloodType, 
+      const existing = children.find(c => c.id === editingChildId) || {};
+      const updatedChild = {
+        ...existing, id: editingChildId, name: newChildName, dob: newChildDob, joinDate: newChildJoinDate, phone: newChildPhone,
+        classroom: newChildClassroom || classrooms[0]?.name || '', monthlyFee: Number(newChildMonthlyFee), bloodType: newChildBloodType,
         allergies: newChildAllergies || 'لا يوجد', emergencyContact: newChildEmergencyContact || 'لا يوجد'
-      } : c));
+      };
+      setChildren(children.map(c => c.id === editingChildId ? updatedChild : c));
+      firestoreSave('children', updatedChild);
       alert('تم تحديث بيانات الطفل بنجاح!');
       cancelEditChild();
     } else {
-      const newChild = { 
-        id: Date.now(), name: newChildName, dob: newChildDob, joinDate: newChildJoinDate || new Date().toISOString().split('T')[0], 
-        phone: newChildPhone, classroom: newChildClassroom, status: 'absent', checkIn: '-', monthlyFee: Number(newChildMonthlyFee), 
+      const newChild = {
+        id: firebaseMode ? newDocId('children') : Date.now(), name: newChildName, dob: newChildDob, joinDate: newChildJoinDate || new Date().toISOString().split('T')[0], 
+        phone: newChildPhone, classroom: newChildClassroom || classrooms[0]?.name || '', status: 'absent', checkIn: '-', monthlyFee: Number(newChildMonthlyFee), 
         paidFee: 0, bloodType: newChildBloodType, allergies: newChildAllergies || 'لا يوجد', emergencyContact: newChildEmergencyContact || 'لا يوجد'
       };
       setChildren([...children, newChild]);
+      firestoreSave('children', newChild);
       setNewChildName(''); setNewChildDob(''); setNewChildJoinDate(''); setNewChildPhone(''); setNewChildMonthlyFee(''); setNewChildAllergies(''); setNewChildEmergencyContact('');
       alert('تم إضافة الطفل بنجاح!');
     }
@@ -391,7 +662,7 @@ export default function App() {
   const startEditUser = (user) => {
     setEditingUserId(user.id);
     setNewName(user.name);
-    setNewUsername(user.username);
+    setNewUsername(firebaseMode ? (user.email || '') : user.username);
     setNewPassword('');
     setNewRole(user.role);
   };
@@ -403,6 +674,51 @@ export default function App() {
 
   const handleSaveUser = async (e) => {
     e.preventDefault();
+    const roleLabel = newRole === 'admin' ? 'مدير النظام' : newRole === 'teacher' ? 'معلمة' : 'محاسب';
+    if (firebaseMode) {
+      const email = newUsername.trim();
+      if (editingUserId) {
+        // Email/password belong to Firebase Auth and cannot be changed for
+        // another user from here; use the password-reset button instead.
+        try {
+          await updateDoc(doc(db, 'users', String(editingUserId)), { name: newName.trim(), role: newRole, roleLabel });
+          alert('تم تحديث بيانات المستخدم بنجاح!');
+          cancelEditUser();
+        } catch (err) {
+          alert('حصلت مشكلة أثناء تحديث المستخدم، جرّب تاني.');
+        }
+        return;
+      }
+      if (users.some(u => u.email === email)) return alert('البريد الإلكتروني ده مستخدم بالفعل!');
+      if (newPassword.length < MIN_PASSWORD_LENGTH) {
+        return alert(`كلمة المرور لازم تكون ${MIN_PASSWORD_LENGTH} حروف على الأقل!`);
+      }
+      // Create the account on a secondary Firebase app so the admin
+      // stays signed in on the main one.
+      const secondaryApp = initializeApp(firebaseConfig, `secondary-${Date.now()}`);
+      try {
+        const secondaryAuth = getAuth(secondaryApp);
+        const credential = await createUserWithEmailAndPassword(secondaryAuth, email, newPassword);
+        const newUid = credential.user.uid;
+        await signOut(secondaryAuth);
+        await setDoc(doc(db, 'users', newUid), {
+          name: newName.trim(),
+          email,
+          role: newRole,
+          roleLabel,
+          permissions: { ...DEFAULT_ROLE_PERMISSIONS[newRole] },
+        });
+        setNewUsername(''); setNewPassword(''); setNewName('');
+        alert('تم إضافة المستخدم بنجاح!');
+      } catch (err) {
+        alert(err?.code === 'auth/email-already-in-use'
+          ? 'البريد الإلكتروني ده مسجل بالفعل!'
+          : 'حصلت مشكلة أثناء إضافة المستخدم، جرّب تاني.');
+      } finally {
+        await deleteApp(secondaryApp).catch(() => {});
+      }
+      return;
+    }
     const username = newUsername.trim();
     if (users.some(u => u.username === username && u.id !== editingUserId)) {
       return alert('اسم المستخدم ده مستخدم بالفعل!');
@@ -413,7 +729,6 @@ export default function App() {
     if (editingUserId && newPassword && newPassword.length < MIN_PASSWORD_LENGTH) {
       return alert(`كلمة المرور لازم تكون ${MIN_PASSWORD_LENGTH} حروف على الأقل!`);
     }
-    const roleLabel = newRole === 'admin' ? 'مدير النظام' : newRole === 'teacher' ? 'معلمة' : 'محاسب';
     // Blank password while editing keeps the current one.
     const passwordRecord = newPassword ? await createPasswordRecord(newPassword) : null;
     if (editingUserId) {
@@ -437,6 +752,17 @@ export default function App() {
     }
   };
 
+  const handleResetUserPassword = async (user) => {
+    if (!user.email) return;
+    if (!window.confirm(`ابعت رابط إعادة تعيين كلمة المرور لـ ${user.name} على ${user.email}؟`)) return;
+    try {
+      await sendPasswordResetEmail(auth, user.email);
+      alert('اتبعت رابط إعادة تعيين كلمة المرور على بريد المستخدم.');
+    } catch (err) {
+      alert('مش قادر أبعت رابط إعادة التعيين، جرّب تاني.');
+    }
+  };
+
   const handlePaymentUpdate = (childId, addedAmount) => {
     const amount = Number(addedAmount);
     if (isNaN(amount) || amount <= 0) return;
@@ -444,8 +770,12 @@ export default function App() {
     if (!child) return;
     const currentBalance = calculateTotalDueFee(child) - (Number(child.paidFee) || 0);
     const newBalance = currentBalance - amount;
-    setChildren(children.map(c => c.id === childId ? { ...c, paidFee: (Number(c.paidFee) || 0) + amount } : c));
-    setRevenues([...revenues, { id: Date.now(), title: `تحصيل رسوم - ${child.name}`, amount: amount, date: new Date().toISOString().split('T')[0] }]);
+    const updatedChild = { ...child, paidFee: (Number(child.paidFee) || 0) + amount };
+    setChildren(children.map(c => c.id === childId ? updatedChild : c));
+    firestoreSave('children', updatedChild);
+    const revenue = { id: firebaseMode ? newDocId('revenues') : Date.now(), title: `تحصيل رسوم - ${child.name}`, amount: amount, date: new Date().toISOString().split('T')[0] };
+    setRevenues([...revenues, revenue]);
+    firestoreSave('revenues', revenue);
     setReceiptData({ childName: child.name, amountPaid: amount, remaining: newBalance > 0 ? newBalance : 0, date: new Date().toLocaleDateString('ar-EG'), time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) });
   };
 
@@ -482,36 +812,51 @@ export default function App() {
 
   const handleAddExpense = (e) => {
     e.preventDefault();
-    setExpenses([...expenses, { id: Date.now(), title: newExpenseTitle, amount: Number(newExpenseAmount), category: newExpenseCategory, date: new Date().toISOString().split('T')[0] }]);
+    const expense = { id: firebaseMode ? newDocId('expenses') : Date.now(), title: newExpenseTitle, amount: Number(newExpenseAmount), category: newExpenseCategory, date: new Date().toISOString().split('T')[0] };
+    setExpenses([...expenses, expense]);
+    firestoreSave('expenses', expense);
     setNewExpenseTitle(''); setNewExpenseAmount('');
   };
 
   const handleAddClassroom = (e) => {
     e.preventDefault();
-    setClassrooms([...classrooms, { id: Date.now(), name: newClassroomName, supervisor: newClassroomSupervisor || 'غير محدد', ageGroup: newClassroomAge || 'عام' }]);
+    const classroom = { id: firebaseMode ? newDocId('classrooms') : Date.now(), name: newClassroomName, supervisor: newClassroomSupervisor || 'غير محدد', ageGroup: newClassroomAge || 'عام' };
+    setClassrooms([...classrooms, classroom]);
+    firestoreSave('classrooms', classroom);
     setNewClassroomName(''); setNewClassroomSupervisor(''); setNewClassroomAge('');
   };
 
   const handleAddVideo = (e) => {
     e.preventDefault();
-    setVideos([...videos, { id: Date.now(), title: newVideoTitle, url: newVideoUrl, category: newVideoCategory }]);
+    const video = { id: firebaseMode ? newDocId('videos') : Date.now(), title: newVideoTitle, url: newVideoUrl, category: newVideoCategory };
+    setVideos([...videos, video]);
+    firestoreSave('videos', video);
     setNewVideoTitle(''); setNewVideoUrl('');
   };
 
   const handleAddActivity = (e) => {
     e.preventDefault();
-    setActivities([...activities, { id: Date.now(), title: newActivityTitle, category: newActivityCategory, classroom: 'جميع الفصول', time: newActivityTime }]);
+    const activity = { id: firebaseMode ? newDocId('activities') : Date.now(), title: newActivityTitle, category: newActivityCategory, classroom: 'جميع الفصول', time: newActivityTime };
+    setActivities([...activities, activity]);
+    firestoreSave('activities', activity);
     setNewActivityTitle(''); setNewActivityTime('');
   };
 
-  const deleteChild = (id) => { if (window.confirm('حذف الطفل؟')) setChildren(children.filter(c => c.id !== id)); };
-  const deleteClassroom = (id) => { if (window.confirm('حذف الفصل؟')) setClassrooms(classrooms.filter(c => c.id !== id)); };
-  const deleteExpense = (id) => { if (window.confirm('حذف المصروف؟')) setExpenses(expenses.filter(e => e.id !== id)); };
-  const deleteRevenue = (id) => { if (window.confirm('حذف الإيراد؟')) setRevenues(revenues.filter(r => r.id !== id)); };
-  const deleteVideo = (id) => { if (window.confirm('حذف الفيديو؟')) setVideos(videos.filter(v => v.id !== id)); };
-  const deleteActivity = (id) => { if (window.confirm('حذف النشاط؟')) setActivities(activities.filter(a => a.id !== id)); };
-  const deleteUser = (id) => { 
-    if (window.confirm('حذف الحساب؟')) {
+  const deleteChild = (id) => { if (window.confirm('حذف الطفل؟')) { setChildren(children.filter(c => c.id !== id)); firestoreDelete('children', id); } };
+  const deleteClassroom = (id) => { if (window.confirm('حذف الفصل؟')) { setClassrooms(classrooms.filter(c => c.id !== id)); firestoreDelete('classrooms', id); } };
+  const deleteExpense = (id) => { if (window.confirm('حذف المصروف؟')) { setExpenses(expenses.filter(c => c.id !== id)); firestoreDelete('expenses', id); } };
+  const deleteRevenue = (id) => { if (window.confirm('حذف الإيراد؟')) { setRevenues(revenues.filter(c => c.id !== id)); firestoreDelete('revenues', id); } };
+  const deleteVideo = (id) => { if (window.confirm('حذف الفيديو؟')) { setVideos(videos.filter(c => c.id !== id)); firestoreDelete('videos', id); } };
+  const deleteActivity = (id) => { if (window.confirm('حذف النشاط؟')) { setActivities(activities.filter(c => c.id !== id)); firestoreDelete('activities', id); } };
+  const deleteUser = (id) => {
+    if (window.confirm(firebaseMode ? 'حذف حساب المستخدم؟ هيتمنع من دخول النظام فورًا.' : 'حذف الحساب؟')) {
+      if (firebaseMode) {
+        // Deletes the profile, which is what grants data access. The
+        // Firebase Auth account itself can only be removed from the
+        // Firebase console (or by the user), but without a profile it
+        // cannot read or write any nursery data.
+        firestoreDelete('users', id);
+      }
       setUsers(users.filter(u => u.id !== id));
       setUserPermissions(prev => { const newPerms = { ...prev }; delete newPerms[id]; return newPerms; });
       if (selectedUserId === id) setSelectedUserId(null);
@@ -522,17 +867,20 @@ export default function App() {
     const today = new Date().toISOString().split('T')[0];
     const currentTime = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
     const checkInTime = status !== 'absent' ? currentTime : '-';
-    setChildren(children.map(c => c.id === id ? { ...c, status, checkIn: checkInTime } : c));
-    setAttendanceLogs(prev => {
-      const existingIndex = prev.findIndex(log => log.childId === id && log.date === today);
-      if (existingIndex >= 0) {
-        const newLogs = [...prev];
-        newLogs[existingIndex] = { ...newLogs[existingIndex], status, checkIn: checkInTime };
-        return newLogs;
-      } else {
-        return [...prev, { id: Date.now(), childId: id, date: today, status, checkIn: checkInTime }];
-      }
-    });
+    const child = children.find(c => c.id === id);
+    if (child) {
+      const updatedChild = { ...child, status, checkIn: checkInTime };
+      setChildren(children.map(c => c.id === id ? updatedChild : c));
+      firestoreSave('children', updatedChild);
+    }
+    const existingLog = attendanceLogs.find(log => String(log.childId) === String(id) && log.date === today);
+    const log = existingLog
+      ? { ...existingLog, childId: id, status, checkIn: checkInTime }
+      : { id: firebaseMode ? newDocId('attendanceLogs') : Date.now(), childId: id, date: today, status, checkIn: checkInTime };
+    setAttendanceLogs(existingLog
+      ? attendanceLogs.map(l => l.id === existingLog.id ? log : l)
+      : [...attendanceLogs, log]);
+    firestoreSave('attendanceLogs', log);
   };
 
   const maxFinance = Math.max(totalPaidRevenue, totalExpenses, Math.abs(netIncome), 1000); 
@@ -544,7 +892,10 @@ export default function App() {
     return (
       <LoginScreen
         settings={settings}
-        isFirstRun={users.length === 0}
+        firebaseMode={firebaseMode}
+        authLoading={authLoading}
+        authError={authError}
+        isFirstRun={firebaseMode ? needsSetup : users.length === 0}
         setupName={setupName}
         setSetupName={setSetupName}
         usernameInput={usernameInput}
@@ -553,6 +904,7 @@ export default function App() {
         setPasswordInput={setPasswordInput}
         handleLogin={handleLogin}
         handleCreateAdmin={handleCreateAdmin}
+        handleForgotPassword={handleForgotPassword}
       />
     );
   }
@@ -581,7 +933,7 @@ export default function App() {
         isMobileMenuOpen={isMobileMenuOpen}
         setIsMobileMenuOpen={setIsMobileMenuOpen}
         currentUser={currentUser}
-        onLogout={() => { setIsLoggedIn(false); setCurrentUser(null); }}
+        onLogout={handleLogout}
       />
 
       <div className="flex-1 flex flex-col md:flex-row p-4 sm:p-6 gap-4 sm:gap-6 print:p-0 print:block">
@@ -927,7 +1279,7 @@ export default function App() {
                   <div className="mt-2 text-xs sm:text-sm space-y-1">
                     <p className="font-bold text-indigo-700">الفترة: {reportFromDate || reportToDate ? `من ${reportFromDate || 'البداية'} إلى ${reportToDate || 'الآن'}` : 'كل الفترات'}</p>
                     {reportClassroom !== 'all' && <p className="font-bold text-indigo-700">الفصل: {reportClassroom}</p>}
-                    {reportChildId !== 'all' && <p className="font-bold text-indigo-700">الطالب: {children.find(c => c.id === Number(reportChildId))?.name}</p>}
+                    {reportChildId !== 'all' && <p className="font-bold text-indigo-700">الطالب: {children.find(c => String(c.id) === String(reportChildId))?.name}</p>}
                   </div>
                 </div>
                 <div className="mb-10">
@@ -945,7 +1297,7 @@ export default function App() {
                       <thead><tr className="bg-slate-100 text-xs sm:text-sm"><th className="p-2 border">التاريخ</th><th className="p-2 border">الطفل</th><th className="p-2 border">الفصل</th><th className="p-2 border">الحالة</th></tr></thead>
                       <tbody className="text-xs sm:text-sm">
                         {filteredLogs.map(log => {
-                          const childInfo = children.find(c => c.id === log.childId);
+                          const childInfo = children.find(c => String(c.id) === String(log.childId));
                           return (<tr key={log.id}><td className="p-2 border">{log.date}</td><td className="p-2 border font-bold">{childInfo?.name}</td><td className="p-2 border">{childInfo?.classroom}</td><td className={`p-2 border font-bold ${log.status === 'present' ? 'text-emerald-600' : 'text-rose-600'}`}>{log.status === 'present' ? 'حاضر' : 'غائب'}</td></tr>);
                         })}
                         {filteredLogs.length === 0 && (<tr><td colSpan="4" className="p-4 text-center">لا توجد سجلات مطابقة.</td></tr>)}
@@ -1051,8 +1403,12 @@ export default function App() {
                   <h3 className="text-base sm:text-lg font-bold mb-3">{editingUserId ? 'تحديث بيانات المستخدم' : 'إضافة مستخدم جديد'}</h3>
                   <form onSubmit={handleSaveUser} className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                     <input type="text" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="الاسم الكامل..." className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'border-slate-300'}`} required />
-                    <input type="text" value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder="اسم المستخدم..." className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'border-slate-300'}`} required />
-                    <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" placeholder={editingUserId ? "كلمة مرور جديدة (سيبها فاضية لو مش هتغيّرها)..." : "كلمة المرور (8 حروف على الأقل)..."} className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'border-slate-300'}`} />
+                    <input type={firebaseMode ? 'email' : 'text'} value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder={firebaseMode ? 'البريد الإلكتروني...' : 'اسم المستخدم...'} disabled={firebaseMode && Boolean(editingUserId)} className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'border-slate-300'}`} required />
+                    {firebaseMode && editingUserId ? (
+                      <button type="button" onClick={() => handleResetUserPassword(users.find(u => u.id === editingUserId))} className="px-4 py-2 border border-indigo-300 text-indigo-700 rounded-xl text-sm w-full">ابعت رابط إعادة تعيين كلمة المرور 📧</button>
+                    ) : (
+                      <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" placeholder={editingUserId ? "كلمة مرور جديدة (سيبها فاضية لو مش هتغيّرها)..." : "كلمة المرور (8 حروف على الأقل)..."} className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'border-slate-300'}`} />
+                    )}
                     <div className="flex flex-col sm:flex-row gap-2">
                       <select value={newRole} onChange={(e) => setNewRole(e.target.value)} className={`flex-1 px-3 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'border-slate-300'}`}><option value="admin">مدير النظام</option><option value="teacher">معلمة</option><option value="accountant">محاسب</option></select>
                       <button type="submit" className={`${editingUserId ? 'bg-amber-600 hover:bg-amber-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white font-semibold px-4 py-2 rounded-xl text-sm transition w-full sm:w-auto`}>{editingUserId ? 'تحديث ✔️' : 'إضافة ➕'}</button>
@@ -1077,7 +1433,7 @@ export default function App() {
                     <input 
                       type="text" 
                       value={settings.name} 
-                      onChange={(e) => setSettings({ ...settings, name: e.target.value })} 
+                      onChange={(e) => updateSettings({ ...settings, name: e.target.value })} 
                       className={`w-full px-4 py-3 border rounded-xl text-sm ${isDarkMode ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`} 
                       placeholder="اكتب اسم الحضانة هنا..."
                     />
@@ -1088,7 +1444,7 @@ export default function App() {
                     <input 
                       type="text" 
                       value={settings.subTitle} 
-                      onChange={(e) => setSettings({ ...settings, subTitle: e.target.value })} 
+                      onChange={(e) => updateSettings({ ...settings, subTitle: e.target.value })} 
                       className={`w-full px-4 py-3 border rounded-xl text-sm ${isDarkMode ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`} 
                       placeholder="مثال: نظام الإدارة المالي والإداري..."
                     />
@@ -1114,7 +1470,7 @@ export default function App() {
                         />
                         <p className="text-[10px] sm:text-xs text-slate-400 mt-2">يفضل أن تكون الصورة مربعة وبخلفية شفافة (PNG) لأفضل شكل.</p>
                         {settings.logo && (
-                          <button onClick={() => setSettings({...settings, logo: null})} className="text-rose-500 text-xs font-bold mt-2 hover:underline">مسح الصورة الحالية 🗑️</button>
+                          <button onClick={() => updateSettings({...settings, logo: null})} className="text-rose-500 text-xs font-bold mt-2 hover:underline">مسح الصورة الحالية 🗑️</button>
                         )}
                       </div>
                     </div>
