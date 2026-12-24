@@ -1,28 +1,48 @@
 import React from 'react';
+import {
+  LayoutDashboard, Baby, School, ClipboardCheck, Wallet, ReceiptText,
+  FileBarChart, CalendarDays, MonitorPlay, ShieldCheck, Settings,
+} from 'lucide-react';
+
+// Desktop sidebar. On phones the BottomNav takes over.
+const ITEMS = [
+  { tab: 'dashboard', label: 'لوحة التحكم', icon: LayoutDashboard, permission: 'viewDashboard' },
+  { tab: 'children', label: 'الأطفال والطلاب', icon: Baby, permission: 'viewChildren' },
+  { tab: 'classrooms', label: 'الفصول الدراسية', icon: School, permission: 'manageClassrooms' },
+  { tab: 'attendance', label: 'سجل الحضور', icon: ClipboardCheck, permission: 'manageAttendance' },
+  { tab: 'fees', label: 'الرسوم والتحصيل', icon: Wallet, permission: 'viewFees' },
+  { tab: 'accounting', label: 'الإيرادات والمصروفات', icon: ReceiptText, permission: 'viewAccounting' },
+  { tab: 'reports', label: 'التقارير الشاملة', icon: FileBarChart, permission: 'viewReports' },
+  { tab: 'activities', label: 'الأنشطة اليومية', icon: CalendarDays, permission: 'manageActivities' },
+  { tab: 'videos', label: 'الفيديوهات التعليمية', icon: MonitorPlay, permission: 'manageVideos' },
+  { tab: 'permissions', label: 'إدارة الصلاحيات والمستخدمين', icon: ShieldCheck, permission: 'manageUsers' },
+  { tab: 'settings', label: 'إعدادات المؤسسة', icon: Settings, permission: 'manageSettings' },
+];
 
 export default function Sidebar({
-  isMobileMenuOpen,
-  setIsMobileMenuOpen,
   isDarkMode,
   activeTab,
   setActiveTab,
   hasPermission,
 }) {
   return (
-  <aside className={`w-full md:w-64 rounded-3xl p-4 border shadow-sm h-fit md:h-screen md:sticky md:top-6 print:hidden ${isMobileMenuOpen ? 'block' : 'hidden md:block'} ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
-    <nav className="space-y-1 flex flex-col">
-      {hasPermission('viewDashboard') && <button onClick={() => {setActiveTab('dashboard'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'dashboard' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>📊 لوحة التحكم</button>}
-      {hasPermission('viewChildren') && <button onClick={() => {setActiveTab('children'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'children' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>👶 الأطفال والطلاب</button>}
-      {hasPermission('manageClassrooms') && <button onClick={() => {setActiveTab('classrooms'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'classrooms' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>🏫 الفصول الدراسية</button>}
-      {hasPermission('manageAttendance') && <button onClick={() => {setActiveTab('attendance'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'attendance' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>📋 سجل الحضور</button>}
-      {hasPermission('viewFees') && <button onClick={() => {setActiveTab('fees'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'fees' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>💳 الرسوم والتحصيل</button>}
-      {hasPermission('viewAccounting') && <button onClick={() => {setActiveTab('accounting'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'accounting' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>📈 الإيرادات والمصروفات</button>}
-      {hasPermission('viewReports') && <button onClick={() => {setActiveTab('reports'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'reports' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>📄 التقارير الشاملة</button>}
-      {hasPermission('manageActivities') && <button onClick={() => {setActiveTab('activities'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'activities' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>📅 الأنشطة اليومية</button>}
-      {hasPermission('manageVideos') && <button onClick={() => {setActiveTab('videos'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'videos' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>🎥 الفيديوهات التعليمية</button>}
-      {hasPermission('manageUsers') && <button onClick={() => {setActiveTab('permissions'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'permissions' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>🔐 إدارة الصلاحيات والمستخدمين</button>}
-      {hasPermission('manageSettings') && <button onClick={() => {setActiveTab('settings'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'settings' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>⚙️ إعدادات المؤسسة</button>}
-    </nav>
-  </aside>
+    <aside className={`hidden md:block w-64 shrink-0 rounded-3xl p-3 border shadow-soft h-fit sticky top-[84px] print:hidden ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-indigo-100'}`}>
+      <nav className="space-y-1 flex flex-col">
+        {ITEMS.filter((item) => hasPermission(item.permission)).map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.tab;
+          return (
+            <button
+              key={item.tab}
+              onClick={() => setActiveTab(item.tab)}
+              className={`w-full flex items-center gap-3 text-right px-4 py-3 rounded-2xl text-sm font-bold transition ${active ? 'bg-indigo-600 text-white shadow-soft' : isDarkMode ? 'text-slate-300 hover:bg-slate-700' : 'text-slate-600 hover:bg-indigo-50 hover:text-indigo-800'}`}
+            >
+              <Icon size={20} className="shrink-0" />
+              {item.label}
+            </button>
+          );
+        })}
+      </nav>
+    </aside>
   );
 }
