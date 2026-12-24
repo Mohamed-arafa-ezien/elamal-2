@@ -1,56 +1,13 @@
 import React, { useState, useEffect } from 'react';
-
-const PERMISSION_LIST = [
-  { key: 'viewDashboard', label: 'رؤية لوحة التحكم' },
-  { key: 'viewChildren', label: 'رؤية قائمة الأطفال' },
-  { key: 'addChild', label: 'إضافة طفل جديد' },
-  { key: 'deleteChild', label: 'حذف طفل' },
-  { key: 'viewFees', label: 'رؤية صفحة الرسوم' },
-  { key: 'collectFees', label: 'تحصيل دفعة (تسجيل إيراد)' },
-  { key: 'viewAccounting', label: 'رؤية الإيرادات والمصروفات' },
-  { key: 'addExpense', label: 'إضافة مصروف' },
-  { key: 'viewReports', label: 'رؤية التقارير الشاملة' },
-  { key: 'manageClassrooms', label: 'إدارة الفصول' },
-  { key: 'manageAttendance', label: 'تسجيل الحضور والغياب' },
-  { key: 'manageActivities', label: 'إدارة الأنشطة' },
-  { key: 'manageVideos', label: 'إدارة الفيديوهات' },
-  { key: 'manageUsers', label: 'إدارة الصلاحيات والمستخدمين' },
-  { key: 'backupData', label: 'النسخ الاحتياطي والاسترجاع' },
-  { key: 'manageSettings', label: 'إعدادات المؤسسة واللوجو' },
-];
-
-const DEFAULT_ROLE_PERMISSIONS = {
-  admin: { viewDashboard: true, viewChildren: true, addChild: true, deleteChild: true, viewFees: true, collectFees: true, viewAccounting: true, addExpense: true, viewReports: true, manageClassrooms: true, manageAttendance: true, manageActivities: true, manageVideos: true, manageUsers: true, backupData: true, manageSettings: true },
-  teacher: { viewDashboard: true, viewChildren: true, addChild: true, deleteChild: true, viewFees: false, collectFees: false, viewAccounting: false, addExpense: false, viewReports: false, manageClassrooms: true, manageAttendance: true, manageActivities: true, manageVideos: true, manageUsers: false, backupData: false, manageSettings: false },
-  accountant: { viewDashboard: true, viewChildren: true, addChild: true, deleteChild: false, viewFees: true, collectFees: true, viewAccounting: true, addExpense: true, viewReports: true, manageClassrooms: false, manageAttendance: false, manageActivities: false, manageVideos: false, manageUsers: false, backupData: false, manageSettings: false }
-};
-
-// Passwords are never stored in plain text. Each password is stored as a
-// salted SHA-256 hash. Note: this is still a front-end-only app, so this
-// protects stored passwords from casual exposure but is not a substitute
-// for a real back-end with server-side authentication.
-const hashPassword = async (password, salt) => {
-  const data = new TextEncoder().encode(`${salt}:${password}`);
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
-};
-
-const createPasswordRecord = async (password) => {
-  const saltBytes = crypto.getRandomValues(new Uint8Array(16));
-  const passwordSalt = Array.from(saltBytes).map(b => b.toString(16).padStart(2, '0')).join('');
-  const passwordHash = await hashPassword(password, passwordSalt);
-  return { passwordHash, passwordSalt };
-};
-
-const verifyPassword = async (user, password) => {
-  if (user.passwordHash && user.passwordSalt) {
-    return (await hashPassword(password, user.passwordSalt)) === user.passwordHash;
-  }
-  // Legacy plain-text record from an older version; upgraded on login.
-  return user.password === password;
-};
-
-const MIN_PASSWORD_LENGTH = 8;
+import { PERMISSION_LIST, DEFAULT_ROLE_PERMISSIONS } from './lib/permissions.js';
+import { createPasswordRecord, verifyPassword, MIN_PASSWORD_LENGTH } from './lib/passwords.js';
+import LoginScreen from './components/LoginScreen.jsx';
+import Header from './components/Header.jsx';
+import Sidebar from './components/Sidebar.jsx';
+import ClassroomsTab from './components/ClassroomsTab.jsx';
+import VideosTab from './components/VideosTab.jsx';
+import ActivitiesTab from './components/ActivitiesTab.jsx';
+import ReceiptModal from './components/ReceiptModal.jsx';
 
 export default function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -585,36 +542,18 @@ export default function App() {
 
   if (!isLoggedIn) {
     return (
-      <div dir="rtl" className="min-h-screen bg-indigo-900 flex items-center justify-center p-4">
-        <div className="bg-white p-6 sm:p-8 rounded-3xl shadow-2xl max-w-md w-full border border-indigo-100 transform transition-all duration-500 scale-100 sm:hover:scale-105">
-          
-          <div className="flex justify-center mb-4">
-            {settings.logo ? (
-              <img src={settings.logo} alt="Logo" className="w-24 h-24 sm:w-32 sm:h-32 object-contain" />
-            ) : (
-              <div className="w-24 h-24 sm:w-32 sm:h-32 bg-indigo-100 rounded-full flex items-center justify-center text-indigo-400 font-bold">لا يوجد لوجو</div>
-            )}
-          </div>
-
-          <h1 className="text-xl sm:text-2xl font-bold text-indigo-900 text-center mb-1">{settings.name}</h1>
-          <p className="text-indigo-500 text-xs text-center mb-6">{settings.subTitle}</p>
-          {users.length === 0 ? (
-            <form onSubmit={handleCreateAdmin} className="space-y-4">
-              <p className="text-sm text-slate-600 text-center">أهلاً بيك! دي أول مرة تشغّل النظام، أنشئ حساب مدير النظام بتاعك.</p>
-              <div><label className="block text-xs font-semibold mb-1">الاسم الكامل</label><input type="text" value={setupName} onChange={(e) => setSetupName(e.target.value)} className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm" autoComplete="name" required /></div>
-              <div><label className="block text-xs font-semibold mb-1">اسم المستخدم</label><input type="text" value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm" autoComplete="username" required /></div>
-              <div><label className="block text-xs font-semibold mb-1">كلمة المرور (8 حروف على الأقل)</label><input type="password" value={passwordInput} onChange={(e) => setPasswordInput(e.target.value)} className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm" autoComplete="new-password" minLength={MIN_PASSWORD_LENGTH} required /></div>
-              <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2.5 rounded-xl transition shadow-lg text-sm transform hover:-translate-y-1">إنشاء حساب المدير والدخول</button>
-            </form>
-          ) : (
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div><label className="block text-xs font-semibold mb-1">اسم المستخدم</label><input type="text" value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm" autoComplete="username" required /></div>
-              <div><label className="block text-xs font-semibold mb-1">كلمة المرور</label><input type="password" value={passwordInput} onChange={(e) => setPasswordInput(e.target.value)} className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm" autoComplete="current-password" required /></div>
-              <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2.5 rounded-xl transition shadow-lg text-sm transform hover:-translate-y-1">تسجيل الدخول</button>
-            </form>
-          )}
-        </div>
-      </div>
+      <LoginScreen
+        settings={settings}
+        isFirstRun={users.length === 0}
+        setupName={setupName}
+        setSetupName={setSetupName}
+        usernameInput={usernameInput}
+        setUsernameInput={setUsernameInput}
+        passwordInput={passwordInput}
+        setPasswordInput={setPasswordInput}
+        handleLogin={handleLogin}
+        handleCreateAdmin={handleCreateAdmin}
+      />
     );
   }
 
@@ -635,49 +574,26 @@ export default function App() {
         @media print { @page { margin: 15mm; } body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
       `}</style>
 
-      <header className={`px-4 sm:px-6 py-3 sm:py-4 flex flex-col sm:flex-row justify-between items-center shadow-md print:hidden ${isDarkMode ? 'bg-indigo-900' : 'bg-indigo-700'} text-white gap-3 sm:gap-0`}>
-        <div className="flex items-center justify-between w-full sm:w-auto">
-          <div className="flex items-center gap-3">
-            {settings.logo ? (
-              <img src={settings.logo} alt="Logo" className="w-10 h-10 sm:w-12 sm:h-12 object-contain bg-white rounded-full p-1" />
-            ) : (
-              <div className="w-10 h-10 sm:w-12 sm:h-12 bg-white rounded-full flex items-center justify-center text-xs text-indigo-700 font-bold">لوجو</div>
-            )}
-            <div>
-              <h1 className="text-sm sm:text-lg font-bold">{settings.name}</h1>
-              <p className="text-[10px] sm:text-xs text-indigo-200">{settings.subTitle}</p>
-            </div>
-          </div>
-          <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="sm:hidden text-2xl focus:outline-none">☰</button>
-        </div>
-        
-        <div className={`flex-col sm:flex-row items-center gap-3 sm:gap-4 w-full sm:w-auto mt-3 sm:mt-0 ${isMobileMenuOpen ? 'flex' : 'hidden sm:flex'}`}>
-          <button onClick={() => setIsDarkMode(!isDarkMode)} className="bg-indigo-800 hover:bg-indigo-900 px-4 py-2 rounded-xl text-sm font-bold shadow-md transition transform hover:scale-105 w-full sm:w-auto">{isDarkMode ? '☀️ وضع نهاري' : '🌙 وضع ليلي'}</button>
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-center">
-            <span className="text-sm font-bold">{currentUser?.name}</span>
-            <span className="text-xs bg-indigo-800 px-2 py-1 rounded-lg">{currentUser?.roleLabel}</span>
-          </div>
-          <button onClick={() => { setIsLoggedIn(false); setCurrentUser(null); }} className="bg-indigo-800 hover:bg-indigo-900 px-3 py-1.5 rounded-xl text-xs transition w-full sm:w-auto">خروج 🚪</button>
-        </div>
-      </header>
+      <Header
+        settings={settings}
+        isDarkMode={isDarkMode}
+        setIsDarkMode={setIsDarkMode}
+        isMobileMenuOpen={isMobileMenuOpen}
+        setIsMobileMenuOpen={setIsMobileMenuOpen}
+        currentUser={currentUser}
+        onLogout={() => { setIsLoggedIn(false); setCurrentUser(null); }}
+      />
 
       <div className="flex-1 flex flex-col md:flex-row p-4 sm:p-6 gap-4 sm:gap-6 print:p-0 print:block">
         
-        <aside className={`w-full md:w-64 rounded-3xl p-4 border shadow-sm h-fit md:h-screen md:sticky md:top-6 print:hidden ${isMobileMenuOpen ? 'block' : 'hidden md:block'} ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
-          <nav className="space-y-1 flex flex-col">
-            {hasPermission('viewDashboard') && <button onClick={() => {setActiveTab('dashboard'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'dashboard' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>📊 لوحة التحكم</button>}
-            {hasPermission('viewChildren') && <button onClick={() => {setActiveTab('children'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'children' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>👶 الأطفال والطلاب</button>}
-            {hasPermission('manageClassrooms') && <button onClick={() => {setActiveTab('classrooms'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'classrooms' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>🏫 الفصول الدراسية</button>}
-            {hasPermission('manageAttendance') && <button onClick={() => {setActiveTab('attendance'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'attendance' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>📋 سجل الحضور</button>}
-            {hasPermission('viewFees') && <button onClick={() => {setActiveTab('fees'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'fees' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>💳 الرسوم والتحصيل</button>}
-            {hasPermission('viewAccounting') && <button onClick={() => {setActiveTab('accounting'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'accounting' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>📈 الإيرادات والمصروفات</button>}
-            {hasPermission('viewReports') && <button onClick={() => {setActiveTab('reports'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'reports' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>📄 التقارير الشاملة</button>}
-            {hasPermission('manageActivities') && <button onClick={() => {setActiveTab('activities'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'activities' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>📅 الأنشطة اليومية</button>}
-            {hasPermission('manageVideos') && <button onClick={() => {setActiveTab('videos'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'videos' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>🎥 الفيديوهات التعليمية</button>}
-            {hasPermission('manageUsers') && <button onClick={() => {setActiveTab('permissions'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'permissions' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>🔐 إدارة الصلاحيات والمستخدمين</button>}
-            {hasPermission('manageSettings') && <button onClick={() => {setActiveTab('settings'); setIsMobileMenuOpen(false);}} className={`w-full text-right px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-sm font-semibold transition ${activeTab === 'settings' ? 'bg-indigo-50 text-indigo-600 shadow-sm' : 'hover:bg-slate-100 text-slate-500'}`}>⚙️ إعدادات المؤسسة</button>}
-          </nav>
-        </aside>
+        <Sidebar
+          isMobileMenuOpen={isMobileMenuOpen}
+          setIsMobileMenuOpen={setIsMobileMenuOpen}
+          isDarkMode={isDarkMode}
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          hasPermission={hasPermission}
+        />
 
         <main className="flex-1 print:w-full print:m-0 overflow-hidden">
           
@@ -1042,71 +958,49 @@ export default function App() {
           )}
 
           {activeTab === 'classrooms' && hasPermission('manageClassrooms') && (
-            <div className="space-y-6 print:hidden">
-              <div className={`p-4 sm:p-6 rounded-3xl border shadow-sm ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
-                <h2 className="text-xl font-bold mb-4">إدارة الفصول الدراسية</h2>
-                {hasPermission('manageUsers') && (
-                  <form onSubmit={handleAddClassroom} className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                    <input type="text" value={newClassroomName} onChange={(e) => setNewClassroomName(e.target.value)} placeholder="اسم الفصل..." className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700' : 'border-slate-300'}`} required />
-                    <input type="text" value={newClassroomSupervisor} onChange={(e) => setNewClassroomSupervisor(e.target.value)} placeholder="المشرفة..." className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700' : 'border-slate-300'}`} />
-                    <input type="text" value={newClassroomAge} onChange={(e) => setNewClassroomAge(e.target.value)} placeholder="الفئة العمرية..." className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700' : 'border-slate-300'}`} />
-                    <button type="submit" className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-4 py-2 rounded-xl text-sm w-full">إضافة فصل ➕</button>
-                  </form>
-                )}
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {classrooms.map(cls => (
-                  <div key={cls.id} className={`p-4 sm:p-6 rounded-3xl border shadow-sm flex justify-between items-center ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
-                    <div><h3 className="font-bold text-base sm:text-lg">{cls.name}</h3><p className="text-slate-400 text-xs mt-1">المشرفة: {cls.supervisor}</p></div>
-                    {hasPermission('manageUsers') && <button onClick={() => deleteClassroom(cls.id)} className="text-rose-600 hover:bg-rose-50 p-2 rounded-xl">🗑️</button>}
-                  </div>
-                ))}
-              </div>
-            </div>
+            <ClassroomsTab
+              isDarkMode={isDarkMode}
+              hasPermission={hasPermission}
+              classrooms={classrooms}
+              newClassroomName={newClassroomName}
+              setNewClassroomName={setNewClassroomName}
+              newClassroomSupervisor={newClassroomSupervisor}
+              setNewClassroomSupervisor={setNewClassroomSupervisor}
+              newClassroomAge={newClassroomAge}
+              setNewClassroomAge={setNewClassroomAge}
+              handleAddClassroom={handleAddClassroom}
+              deleteClassroom={deleteClassroom}
+            />
           )}
 
           {activeTab === 'videos' && hasPermission('manageVideos') && (
-            <div className="space-y-6 print:hidden">
-              <div className={`p-4 sm:p-6 rounded-3xl border shadow-sm ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
-                <h2 className="text-xl font-bold mb-4">الفيديوهات التعليمية</h2>
-                <form onSubmit={handleAddVideo} className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                  <input type="text" value={newVideoTitle} onChange={(e) => setNewVideoTitle(e.target.value)} placeholder="عنوان الفيديو..." className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700' : 'border-slate-300'}`} required />
-                  <input type="url" value={newVideoUrl} onChange={(e) => setNewVideoUrl(e.target.value)} placeholder="رابط الفيديو..." className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700' : 'border-slate-300'}`} required />
-                  <select value={newVideoCategory} onChange={(e) => setNewVideoCategory(e.target.value)} className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700' : 'border-slate-300'}`}><option value="تعليمي">تعليمي</option><option value="ترفيهي">ترفيهي</option></select>
-                  <button type="submit" className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-4 py-2 rounded-xl text-sm w-full">إضافة فيديو ➕</button>
-                </form>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {videos.map(vid => (
-                  <div key={vid.id} className={`p-4 sm:p-5 rounded-3xl border shadow-sm flex justify-between items-center ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
-                    <div><h3 className="font-bold text-sm sm:text-base mb-2">{vid.title}</h3><a href={vid.url} target="_blank" rel="noopener noreferrer" className="text-xs text-indigo-500 font-semibold hover:underline">مشاهدة الفيديو 🎥</a></div>
-                    <button onClick={() => deleteVideo(vid.id)} className="text-rose-600 hover:bg-rose-50 p-2 rounded-xl">🗑️</button>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <VideosTab
+              isDarkMode={isDarkMode}
+              videos={videos}
+              newVideoTitle={newVideoTitle}
+              setNewVideoTitle={setNewVideoTitle}
+              newVideoUrl={newVideoUrl}
+              setNewVideoUrl={setNewVideoUrl}
+              newVideoCategory={newVideoCategory}
+              setNewVideoCategory={setNewVideoCategory}
+              handleAddVideo={handleAddVideo}
+              deleteVideo={deleteVideo}
+            />
           )}
 
           {activeTab === 'activities' && hasPermission('manageActivities') && (
-            <div className="space-y-6 print:hidden">
-              <div className={`p-4 sm:p-6 rounded-3xl border shadow-sm ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
-                <h2 className="text-xl font-bold mb-4">جدول الأنشطة اليومية</h2>
-                <form onSubmit={handleAddActivity} className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                  <input type="text" value={newActivityTitle} onChange={(e) => setNewActivityTitle(e.target.value)} placeholder="عنوان النشاط..." className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700' : 'border-slate-300'}`} required />
-                  <select value={newActivityCategory} onChange={(e) => setNewActivityCategory(e.target.value)} className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700' : 'border-slate-300'}`}><option value="إنجاز">إنجاز</option><option value="وجبات">وجبات</option></select>
-                  <input type="text" value={newActivityTime} onChange={(e) => setNewActivityTime(e.target.value)} placeholder="الوقت..." className={`px-4 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700' : 'border-slate-300'}`} required />
-                  <button type="submit" className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-4 py-2 rounded-xl text-sm w-full">إضافة نشاط ➕</button>
-                </form>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {activities.map(act => (
-                  <div key={act.id} className={`p-4 sm:p-5 rounded-2xl border shadow-sm flex justify-between items-center ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
-                    <div><h3 className="font-bold text-sm sm:text-base mb-1">{act.title}</h3><p className="text-slate-400 text-xs">الوقت: {act.time}</p></div>
-                    <button onClick={() => deleteActivity(act.id)} className="text-rose-600 hover:bg-rose-50 p-2 rounded-xl">🗑️</button>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <ActivitiesTab
+              isDarkMode={isDarkMode}
+              activities={activities}
+              newActivityTitle={newActivityTitle}
+              setNewActivityTitle={setNewActivityTitle}
+              newActivityCategory={newActivityCategory}
+              setNewActivityCategory={setNewActivityCategory}
+              newActivityTime={newActivityTime}
+              setNewActivityTime={setNewActivityTime}
+              handleAddActivity={handleAddActivity}
+              deleteActivity={deleteActivity}
+            />
           )}
 
           {activeTab === 'permissions' && hasPermission('manageUsers') && (
@@ -1233,28 +1127,12 @@ export default function App() {
       </div>
 
       {receiptData && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 print:hidden">
-          <div className="bg-white text-slate-900 rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl animate-slide-up">
-            <div className="p-6 sm:p-8">
-              <div className="text-center border-b-2 border-dashed border-slate-300 pb-4 mb-4 flex flex-col items-center">
-                {settings.logo && <img src={settings.logo} alt="Logo" className="w-16 h-16 sm:w-20 sm:h-20 object-contain mb-2" />}
-                <h2 className="text-xl sm:text-2xl font-black text-indigo-900">{settings.name}</h2>
-                <p className="text-[10px] sm:text-xs text-slate-500 font-bold mt-1">إيصال استلام نقدية</p>
-              </div>
-              <div className="space-y-3 text-xs sm:text-sm">
-                <div className="flex justify-between border-b pb-2"><span>اسم الطالب:</span><span className="font-bold">{receiptData.childName}</span></div>
-                <div className="flex justify-between border-b pb-2"><span>التاريخ:</span><span className="font-bold">{receiptData.date}</span></div>
-                <div className="flex justify-between border-b pb-2 bg-emerald-50 p-2 rounded"><span className="text-emerald-700 font-bold">المبلغ المدفوع:</span><span className="font-black text-emerald-700">{receiptData.amountPaid} ج.م</span></div>
-                <div className="flex justify-between border-b pb-2"><span>المتبقي:</span><span className="font-bold text-rose-600">{receiptData.remaining} ج.م</span></div>
-              </div>
-              <div className="text-center mt-8 pt-4 border-t-2 border-dashed border-slate-300"><p className="text-[10px] sm:text-xs text-slate-400">شكراً لتعاملكم معنا.</p></div>
-            </div>
-            <div className="bg-slate-100 p-3 sm:p-4 flex gap-2">
-              <button onClick={printReceipt} className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 sm:py-2.5 rounded-xl transition shadow-md text-xs sm:text-sm">🖨️ طباعة</button>
-              <button onClick={() => setReceiptData(null)} className="flex-1 bg-white text-slate-600 border border-slate-300 font-bold py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm">إغلاق</button>
-            </div>
-          </div>
-        </div>
+        <ReceiptModal
+          settings={settings}
+          receiptData={receiptData}
+          printReceipt={printReceipt}
+          onClose={() => setReceiptData(null)}
+        />
       )}
 
     </div>
