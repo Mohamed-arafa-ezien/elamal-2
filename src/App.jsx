@@ -956,7 +956,14 @@ export default function App() {
         .dark .text-slate-800, .dark .text-slate-700, .dark .text-slate-600 { color: #cbd5e1; }
         .dark .border-slate-200, .dark .border-slate-300 { border-color: #334155; }
         .dark input, .dark select { background-color: #0f172a; border-color: #334155; color: white; }
-        @media print { @page { margin: 15mm; } body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+        @media print {
+          @page { size: A4 landscape; margin: 10mm; }
+          body { -webkit-print-color-adjust: exact; print-color-adjust: exact; background: white !important; }
+          header, aside, nav { display: none !important; }
+          main { width: 100% !important; margin: 0 !important; padding: 0 !important; }
+          table { page-break-inside: auto; }
+          tr { page-break-inside: avoid; }
+        }
       `}</style>
 
       <Header
