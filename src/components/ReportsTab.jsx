@@ -1,7 +1,7 @@
 import React from 'react';
 
 export default function ReportsTab({
-  isDarkMode, settings, reportFromDate, setReportFromDate, reportToDate, setReportToDate, reportChildId, setReportChildId, reportClassroom, setReportClassroom, children, childrenForFilter, filteredTotalRevenue, filteredTotalExpenses, filteredNetIncome, filteredLogs, reportMonth, setReportMonth, monthlyAttendanceRows, attendanceIndicatorsData,
+  isDarkMode, settings, reportFromDate, setReportFromDate, reportToDate, setReportToDate, reportChildId, setReportChildId, reportClassroom, setReportClassroom, children, childrenForFilter, filteredTotalRevenue, filteredTotalExpenses, filteredNetIncome, filteredLogs, reportMonth, setReportMonth, monthlyAttendanceRows, attendanceIndicatorsData, attendanceGridData,
 }) {
   return (
     <div className="space-y-6">
@@ -131,6 +131,39 @@ export default function ReportsTab({
           ) : (
             <p className="text-sm text-slate-500 font-bold">لا توجد سجلات حضور في الشهر المختار لعرض المؤشرات.</p>
           )}
+        </div>
+
+        <div className="mt-10">
+          <h2 className="text-base sm:text-lg font-bold bg-indigo-50 p-2 mb-4 print:bg-transparent print:border-b">5. كشف حضور يومي لكل طفل - {reportMonth}</h2>
+          <p className="text-xs text-slate-500 font-bold mb-3">✓ حاضر · ✗ غائب · — لم يسجل. اسحب الجدول يمينًا وشمالًا على الموبايل لرؤية كل أيام الشهر.</p>
+          <div className="overflow-x-auto print:overflow-visible">
+            <table className="text-right border-collapse border border-slate-300 text-xs">
+              <thead>
+                <tr className="bg-slate-100">
+                  <th className="p-2 border sticky right-0 bg-slate-100 min-w-[110px]">الطفل</th>
+                  {attendanceGridData?.days.map((day) => (<th key={day} className="p-1 border text-center min-w-[28px]">{day}</th>))}
+                  <th className="p-2 border text-center">حضور</th>
+                  <th className="p-2 border text-center">غياب</th>
+                  <th className="p-2 border text-center">النسبة</th>
+                </tr>
+              </thead>
+              <tbody>
+                {attendanceGridData?.rows.map((row) => (
+                  <tr key={row.child.id}>
+                    <td className="p-2 border font-bold sticky right-0 bg-white">{row.child.name}<span className="block text-[10px] text-slate-500 font-normal">{row.child.classroom || ''}</span></td>
+                    {attendanceGridData.days.map((day) => {
+                      const mark = row.marks[day];
+                      return (<td key={day} className={`p-1 border text-center font-bold ${mark === 'present' ? 'text-emerald-600 bg-emerald-50' : mark === 'absent' ? 'text-rose-600 bg-rose-50' : 'text-slate-300'}`}>{mark === 'present' ? '✓' : mark === 'absent' ? '✗' : '—'}</td>);
+                    })}
+                    <td className="p-2 border text-center font-bold text-emerald-600">{row.present}</td>
+                    <td className="p-2 border text-center font-bold text-rose-600">{row.absent}</td>
+                    <td className="p-2 border text-center font-bold">{row.percentage === null ? '—' : `${row.percentage}%`}</td>
+                  </tr>
+                ))}
+                {(!attendanceGridData || attendanceGridData.rows.length === 0) && (<tr><td colSpan="4" className="p-4 text-center">لا يوجد أطفال مطابقين للفلتر.</td></tr>)}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>

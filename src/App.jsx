@@ -3,7 +3,7 @@ import { DEFAULT_ROLE_PERMISSIONS } from './lib/permissions.js';
 import { calculateTotalDueFee } from './lib/fees.js';
 import { downloadCSV } from './lib/csv.js';
 import { cleanEgyptPhone } from './lib/whatsapp.js';
-import { financeTotals, attendanceSummary, overdueFees, monthlyAttendance, filterReportData, attendanceIndicators } from './lib/stats.js';
+import { financeTotals, attendanceSummary, overdueFees, monthlyAttendance, filterReportData, attendanceIndicators, monthlyAttendanceGrid } from './lib/stats.js';
 import { loadLocalCollection, SEED_CHILDREN, SEED_REVENUES, SEED_EXPENSES, SEED_CLASSROOMS, SEED_VIDEOS, SEED_ACTIVITIES, seedAttendanceLogs } from './lib/localData.js';
 import { createPasswordRecord, verifyPassword, MIN_PASSWORD_LENGTH } from './lib/passwords.js';
 import { initializeApp, deleteApp } from 'firebase/app';
@@ -429,6 +429,7 @@ export default function App() {
   const { overdueChildren, overdueTotal } = overdueFees(children);
   const monthlyAttendanceRows = monthlyAttendance(children, attendanceLogs, reportClassroom, reportMonth);
   const attendanceIndicatorsData = attendanceIndicators(monthlyAttendanceRows, attendanceLogs, children, reportClassroom, reportMonth);
+  const attendanceGridData = monthlyAttendanceGrid(children, attendanceLogs, reportClassroom, reportMonth);
   const { filteredLogs, filteredTotalRevenue, filteredTotalExpenses, filteredNetIncome } = filterReportData({ attendanceLogs, revenues, expenses, children, reportFromDate, reportToDate, reportChildId, reportClassroom });
 
   const childrenForFilter = reportClassroom === 'all' ? children : children.filter(c => c.classroom === reportClassroom);
@@ -1119,6 +1120,7 @@ export default function App() {
               setReportMonth={setReportMonth}
               monthlyAttendanceRows={monthlyAttendanceRows}
               attendanceIndicatorsData={attendanceIndicatorsData}
+              attendanceGridData={attendanceGridData}
             />
           )}
 

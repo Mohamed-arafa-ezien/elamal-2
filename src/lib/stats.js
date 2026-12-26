@@ -123,3 +123,27 @@ export function attendanceIndicators(monthlyRows, attendanceLogs, children, repo
 
   return { totalPresent, totalAbsent, overallPercentage, recordedDays, avgPresentPerDay, classroomRows, weekdayRows, bestAttenders, frequentAbsence };
 }
+
+// Day-by-day attendance grid for the selected month: one row per child,
+// one column per day of the month, marked present / absent / not recorded.
+export function monthlyAttendanceGrid(children, attendanceLogs, reportClassroom, reportMonth) {
+  const [year, month] = String(reportMonth).split('-').map(Number);
+  const daysInMonth = year && month ? new Date(year, month, 0).getDate() : 31;
+  const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
+  const rows = children
+    .filter((child) => reportClassroom === 'all' || child.classroom === reportClassroom)
+    .map((child) => {
+      const marks = {};
+      attendanceLogs
+        .filter((log) => String(log.childId) === String(child.id) && String(log.date || '').startsWith(reportMonth))
+        .forEach((log) => {
+          const day = Number(String(log.date).slice(8, 10));
+          if (day >= 1 && day <= daysInMonth) marks[day] = log.status;
+        });
+      const present = Object.values(marks).filter((s) => s === 'present').length;
+      const absent = Object.values(marks).filter((s) => s === 'absent').length;
+      const total = present + absent;
+      return { child, marks, present, absent, percentage: total === 0 ? null : Math.round((present / total) * 100) };
+    });
+  return { days, rows };
+}
