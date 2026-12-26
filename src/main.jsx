@@ -12,8 +12,16 @@ ReactDOM.createRoot(document.getElementById('root')).render(
 // GitHub Pages /elamal-2/ subpath as well as at a domain root).
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {
+    navigator.serviceWorker.register('./sw.js').then((registration) => {
+      registration.update().catch(() => {})
+    }).catch(() => {
       // Installability is a bonus; the app works fine without it.
+    })
+    let reloading = false
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloading) return
+      reloading = true
+      window.location.reload()
     })
   })
 }
