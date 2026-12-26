@@ -71,3 +71,79 @@ export function filterReportData({ attendanceLogs, revenues, expenses, children,
 
   return { filteredLogs, filteredRevenues, filteredExpenses, filteredTotalRevenue, filteredTotalExpenses, filteredNetIncome };
 }
+
+// Attendance indicators for the selected month: overall rate, per-classroom
+// rates, weekday pattern, best attenders and frequent-absence alerts.
+export function attendanceIndicators(monthlyRows, attendanceLogs, children, reportClassroom, reportMonth) {
+  const totalPresent = monthlyRows.reduce((s, r) => s + r.present, 0);
+  const totalAbsent = monthlyRows.reduce((s, r) => s + r.absent, 0);
+  const total = totalPresent + totalAbsent;
+  const overallPercentage = total === 0 ? null : Math.round((totalPresent / total) * 100);
+
+  const monthLogs = attendanceLogs.filter((log) => {
+    if (!String(log.date || '').startsWith(reportMonth)) return false;
+    if (reportClassroom === 'all') return true;
+    const child = children.find((c) => String(c.id) === String(log.childId));
+    return child?.classroom === reportClassroom;
+  });
+  const recordedDays = new Set(monthLogs.map((l) => l.date)).size;
+  const avgPresentPerDay = recordedDays === 0 ? null : Math.round((totalPresent / recordedDays) * 10) / 10;
+
+  const byClassroom = {};
+  monthlyRows.forEach((row) => {
+    const cls = row.child.classroom || 'بدون فصل';
+    if (!byClassroom[cls]) byClassroom[cls] = { classroom: cls, childrenCount: 0, present: 0, absent: 0 };
+    byClassroom[cls].childrenCount += 1;
+    byClassroom[cls].present += row.present;
+    byClassroom[cls].absent += row.absent;
+  });
+  const classroomRows = Object.values(byClassroom).map((r) => {
+    const t = r.present + r.absent;
+    return { ...r, percentage: t === 0 ? null : Math.round((r.present / t) * 100) };
+  }).sort((a, b) => (b.percentage ?? -1) - (a.percentage ?? -1));
+
+  const weekdayNames = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  const byWeekday = weekdayNames.map((name) => ({ name, present: 0, absent: 0 }));
+  monthLogs.forEach((log) => {
+    const day = new Date(`${log.date}T00:00:00`).getDay();
+    if (Number.isNaN(day)) return;
+    if (log.status === 'present') byWeekday[day].present += 1;
+    else if (log.status === 'absent') byWeekday[day].absent += 1;
+  });
+  const weekdayRows = byWeekday.map((r) => {
+    const t = r.present + r.absent;
+    return { ...r, percentage: t === 0 ? null : Math.round((r.present / t) * 100) };
+  }).filter((r) => r.present + r.absent > 0);
+
+  const withRecords = monthlyRows.filter((r) => r.total > 0);
+  const bestAttenders = [...withRecords].sort((a, b) => b.percentage - a.percentage || b.present - a.present).slice(0, 5);
+  const frequentAbsence = withRecords
+    .filter((r) => r.percentage < 75 || r.absent >= 5)
+    .sort((a, b) => a.percentage - b.percentage);
+
+  return { totalPresent, totalAbsent, overallPercentage, recordedDays, avgPresentPerDay, classroomRows, weekdayRows, bestAttenders, frequentAbsence };
+}
+
+// Day-by-day attendance grid for the selected month: one row per child,
+// one column per day of the month, marked present / absent / not recorded.
+export function monthlyAttendanceGrid(children, attendanceLogs, reportClassroom, reportMonth) {
+  const [year, month] = String(reportMonth).split('-').map(Number);
+  const daysInMonth = year && month ? new Date(year, month, 0).getDate() : 31;
+  const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
+  const rows = children
+    .filter((child) => reportClassroom === 'all' || child.classroom === reportClassroom)
+    .map((child) => {
+      const marks = {};
+      attendanceLogs
+        .filter((log) => String(log.childId) === String(child.id) && String(log.date || '').startsWith(reportMonth))
+        .forEach((log) => {
+          const day = Number(String(log.date).slice(8, 10));
+          if (day >= 1 && day <= daysInMonth) marks[day] = log.status;
+        });
+      const present = Object.values(marks).filter((s) => s === 'present').length;
+      const absent = Object.values(marks).filter((s) => s === 'absent').length;
+      const total = present + absent;
+      return { child, marks, present, absent, percentage: total === 0 ? null : Math.round((present / total) * 100) };
+    });
+  return { days, rows };
+}

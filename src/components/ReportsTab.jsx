@@ -1,7 +1,7 @@
 import React from 'react';
 
 export default function ReportsTab({
-  isDarkMode, settings, reportFromDate, setReportFromDate, reportToDate, setReportToDate, reportChildId, setReportChildId, reportClassroom, setReportClassroom, children, childrenForFilter, filteredTotalRevenue, filteredTotalExpenses, filteredNetIncome, filteredLogs, reportMonth, setReportMonth, monthlyAttendanceRows,
+  isDarkMode, settings, reportFromDate, setReportFromDate, reportToDate, setReportToDate, reportChildId, setReportChildId, reportClassroom, setReportClassroom, children, childrenForFilter, filteredTotalRevenue, filteredTotalExpenses, filteredNetIncome, filteredLogs, reportMonth, setReportMonth, monthlyAttendanceRows, attendanceIndicatorsData, attendanceGridData,
 }) {
   return (
     <div className="space-y-6">
@@ -75,6 +75,92 @@ export default function ReportsTab({
                   </tr>
                 ))}
                 {monthlyAttendanceRows.length === 0 && (<tr><td colSpan="5" className="p-4 text-center">لا يوجد أطفال مطابقين للفلتر.</td></tr>)}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="mt-10">
+          <h2 className="text-base sm:text-lg font-bold bg-indigo-50 p-2 mb-4 print:bg-transparent print:border-b">4. مؤشرات الحضور والغياب - {reportMonth}</h2>
+          {attendanceIndicatorsData && attendanceIndicatorsData.recordedDays > 0 ? (
+            <div className="space-y-6">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4">
+                <div className="border p-3 rounded-xl text-center"><span className="text-xs sm:text-sm font-bold">نسبة الحضور العامة</span><span className="block text-lg sm:text-2xl font-bold text-emerald-700">{attendanceIndicatorsData.overallPercentage}%</span></div>
+                <div className="border p-3 rounded-xl text-center"><span className="text-xs sm:text-sm font-bold">أيام مسجلة</span><span className="block text-lg sm:text-2xl font-bold text-indigo-700">{attendanceIndicatorsData.recordedDays}</span></div>
+                <div className="border p-3 rounded-xl text-center"><span className="text-xs sm:text-sm font-bold">متوسط الحاضرين يوميًا</span><span className="block text-lg sm:text-2xl font-bold text-indigo-700">{attendanceIndicatorsData.avgPresentPerDay}</span></div>
+                <div className="border p-3 rounded-xl text-center"><span className="text-xs sm:text-sm font-bold">إجمالي الغياب</span><span className="block text-lg sm:text-2xl font-bold text-rose-700">{attendanceIndicatorsData.totalAbsent}</span></div>
+              </div>
+
+              <div>
+                <h3 className="font-bold mb-2">نسبة الحضور حسب الفصل</h3>
+                <div className="space-y-2">
+                  {attendanceIndicatorsData.classroomRows.map((row) => (
+                    <div key={row.classroom} className="text-xs sm:text-sm">
+                      <div className="flex justify-between font-bold"><span>{row.classroom} ({row.childrenCount} طفل)</span><span>{row.percentage === null ? 'لا توجد سجلات' : `${row.percentage}%`}</span></div>
+                      <div className="h-3 bg-slate-200 rounded-full overflow-hidden"><div className={`h-full rounded-full ${(row.percentage ?? 0) >= 85 ? 'bg-emerald-500' : (row.percentage ?? 0) >= 70 ? 'bg-amber-500' : 'bg-rose-500'}`} style={{ width: `${row.percentage ?? 0}%` }} /></div>
+                      <span className="text-slate-500">حضور {row.present} · غياب {row.absent}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <h3 className="font-bold mb-2">نسبة الحضور حسب يوم الأسبوع</h3>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {attendanceIndicatorsData.weekdayRows.map((row) => (
+                    <div key={row.name} className="border p-2 rounded-xl text-center text-xs sm:text-sm"><span className="font-bold">{row.name}</span><span className="block text-base font-bold text-emerald-700">{row.percentage}%</span><span className="text-slate-500">حضور {row.present} · غياب {row.absent}</span></div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="border rounded-xl p-3">
+                  <h3 className="font-bold mb-2">🏆 الأعلى حضورًا</h3>
+                  {attendanceIndicatorsData.bestAttenders.length === 0 ? <p className="text-sm text-slate-500">لا توجد سجلات.</p> : attendanceIndicatorsData.bestAttenders.map((row) => (
+                    <div key={row.child.id} className="flex justify-between text-xs sm:text-sm py-1 border-b last:border-0"><span className="font-bold">{row.child.name}</span><span className="text-emerald-700 font-bold">{row.percentage}% ({row.present} يوم)</span></div>
+                  ))}
+                </div>
+                <div className="border rounded-xl p-3">
+                  <h3 className="font-bold mb-2">⚠️ غياب متكرر يحتاج متابعة</h3>
+                  {attendanceIndicatorsData.frequentAbsence.length === 0 ? <p className="text-sm text-emerald-700 font-bold">لا يوجد أطفال بنسبة حضور أقل من 75% أو غياب 5 أيام فأكثر.</p> : attendanceIndicatorsData.frequentAbsence.map((row) => (
+                    <div key={row.child.id} className="flex justify-between text-xs sm:text-sm py-1 border-b last:border-0"><span className="font-bold">{row.child.name}</span><span className="text-rose-700 font-bold">{row.percentage}% · غياب {row.absent} يوم</span></div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-slate-500 font-bold">لا توجد سجلات حضور في الشهر المختار لعرض المؤشرات.</p>
+          )}
+        </div>
+
+        <div className="mt-10">
+          <h2 className="text-base sm:text-lg font-bold bg-indigo-50 p-2 mb-4 print:bg-transparent print:border-b">5. كشف حضور يومي لكل طفل - {reportMonth}</h2>
+          <p className="text-xs text-slate-500 font-bold mb-3">✓ حاضر · ✗ غائب · — لم يسجل. اسحب الجدول يمينًا وشمالًا على الموبايل لرؤية كل أيام الشهر.</p>
+          <div className="overflow-x-auto print:overflow-visible">
+            <table className="text-right border-collapse border border-slate-300 text-xs">
+              <thead>
+                <tr className="bg-slate-100">
+                  <th className="p-2 border sticky right-0 bg-slate-100 min-w-[110px]">الطفل</th>
+                  {attendanceGridData?.days.map((day) => (<th key={day} className="p-1 border text-center min-w-[28px]">{day}</th>))}
+                  <th className="p-2 border text-center">حضور</th>
+                  <th className="p-2 border text-center">غياب</th>
+                  <th className="p-2 border text-center">النسبة</th>
+                </tr>
+              </thead>
+              <tbody>
+                {attendanceGridData?.rows.map((row) => (
+                  <tr key={row.child.id}>
+                    <td className="p-2 border font-bold sticky right-0 bg-white">{row.child.name}<span className="block text-[10px] text-slate-500 font-normal">{row.child.classroom || ''}</span></td>
+                    {attendanceGridData.days.map((day) => {
+                      const mark = row.marks[day];
+                      return (<td key={day} className={`p-1 border text-center font-bold ${mark === 'present' ? 'text-emerald-600 bg-emerald-50' : mark === 'absent' ? 'text-rose-600 bg-rose-50' : 'text-slate-300'}`}>{mark === 'present' ? '✓' : mark === 'absent' ? '✗' : '—'}</td>);
+                    })}
+                    <td className="p-2 border text-center font-bold text-emerald-600">{row.present}</td>
+                    <td className="p-2 border text-center font-bold text-rose-600">{row.absent}</td>
+                    <td className="p-2 border text-center font-bold">{row.percentage === null ? '—' : `${row.percentage}%`}</td>
+                  </tr>
+                ))}
+                {(!attendanceGridData || attendanceGridData.rows.length === 0) && (<tr><td colSpan="4" className="p-4 text-center">لا يوجد أطفال مطابقين للفلتر.</td></tr>)}
               </tbody>
             </table>
           </div>
