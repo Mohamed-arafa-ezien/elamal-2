@@ -3,13 +3,72 @@ import React from 'react';
 export default function ReportsTab({
   isDarkMode, settings, reportFromDate, setReportFromDate, reportToDate, setReportToDate, reportChildId, setReportChildId, reportClassroom, setReportClassroom, children, childrenForFilter, filteredTotalRevenue, filteredTotalExpenses, filteredNetIncome, filteredLogs, reportMonth, setReportMonth, monthlyAttendanceRows, attendanceIndicatorsData, attendanceGridData,
 }) {
+  const printReport = () => {
+    const node = document.getElementById('comprehensive-report');
+    if (!node) { window.print(); return; }
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) { window.print(); return; }
+    printWindow.document.write(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>التقارير الشاملة</title>
+      <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+      <style>
+        @page { size: A4 landscape; margin: 10mm; }
+        * { box-sizing: border-box; }
+        body { font-family: 'Cairo', system-ui, sans-serif; color: #0f172a; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        h1 { font-size: 20px; text-align: center; }
+        h2 { font-size: 15px; background: #e9f5f1; padding: 6px 8px; margin: 18px 0 8px; }
+        h3 { font-size: 13px; margin: 12px 0 6px; }
+        table { width: 100%; border-collapse: collapse; font-size: 10px; }
+        th, td { border: 1px solid #cbd5e1; padding: 4px; text-align: right; }
+        th { background: #f1f5f9; }
+        .print\\:hidden { display: none !important; }
+        [class*="overflow-x-auto"] { overflow: visible !important; }
+        [class*="sticky"] { position: static !important; }
+        [class*="grid"] { display: grid; gap: 8px; }
+        [class*="grid-cols-2"] { grid-template-columns: repeat(2, 1fr); }
+        [class*="grid-cols-4"] { grid-template-columns: repeat(4, 1fr); }
+        [class*="sm:grid-cols-3"] { grid-template-columns: repeat(3, 1fr); }
+        [class*="sm:grid-cols-2"] { grid-template-columns: repeat(2, 1fr); }
+        [class*="border"] { border: 1px solid #cbd5e1; }
+        [class*="rounded"] { border-radius: 8px; }
+        [class*="text-center"] { text-align: center; }
+        [class*="font-bold"] { font-weight: 700; }
+        [class*="text-emerald-600"], [class*="text-emerald-700"] { color: #047857; }
+        [class*="text-rose-600"], [class*="text-rose-700"] { color: #be123c; }
+        [class*="text-indigo-700"] { color: #0a6352; }
+        [class*="bg-emerald-50"] { background: #ecfdf5; }
+        [class*="bg-rose-50"] { background: #fff1f2; }
+        [class*="bg-slate-100"] { background: #f1f5f9; }
+        [class*="flex"] { display: flex; }
+        [class*="justify-between"] { justify-content: space-between; }
+        [class*="h-3"] { height: 12px; }
+        [class*="bg-slate-200"] { background: #e2e8f0; }
+        [class*="bg-emerald-500"] { background: #10b981; height: 100%; }
+        [class*="bg-amber-500"] { background: #f59e0b; height: 100%; }
+        [class*="bg-rose-500"] { background: #f43f5e; height: 100%; }
+        [class*="rounded-full"] { border-radius: 999px; overflow: hidden; }
+        [class*="space-y-2"] > * + * { margin-top: 8px; }
+        [class*="space-y-6"] > * + * { margin-top: 20px; }
+        [class*="block"] { display: block; }
+        [class*="text-2xl"] { font-size: 22px; }
+        [class*="text-xl"] { font-size: 18px; }
+        [class*="text-lg"] { font-size: 16px; }
+        [class*="text-xs"] { font-size: 11px; }
+        [class*="p-3"] { padding: 10px; }
+        [class*="p-2"] { padding: 7px; }
+        [class*="mb-4"] { margin-bottom: 12px; }
+        [class*="mt-10"] { margin-top: 28px; }
+      </style></head><body>${node.innerHTML}</body></html>`);
+    printWindow.document.close();
+    printWindow.focus();
+    setTimeout(() => { printWindow.print(); }, 600);
+  };
   return (
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center print:hidden gap-4">
         <div><h2 className="text-xl font-bold">التقارير الشاملة</h2><p className="text-xs sm:text-sm text-slate-500 mt-1">فلتر بالفترة والفصل والطالب.</p></div>
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
           <button onClick={() => { setReportFromDate(''); setReportToDate(''); setReportChildId('all'); setReportClassroom('all'); }} className="bg-slate-500 hover:bg-slate-600 text-white px-4 py-2.5 rounded-xl text-sm font-bold w-full sm:w-auto">🔄 إعادة تعيين</button>
-          <button onClick={() => window.print()} className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl text-sm font-bold shadow-md w-full sm:w-auto">🖨️ طباعة / PDF</button>
+          <button onClick={printReport} className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl text-sm font-bold shadow-md w-full sm:w-auto">🖨️ طباعة / PDF</button>
         </div>
       </div>
 
@@ -20,7 +79,7 @@ export default function ReportsTab({
         <div className="flex flex-col gap-1 w-full sm:w-auto"><label className="text-xs font-bold">الطالب</label><select value={reportChildId} onChange={(e) => setReportChildId(e.target.value)} className={`px-3 py-2 border rounded-xl text-sm w-full ${isDarkMode ? 'bg-slate-700' : 'border-slate-300'}`}><option value="all">كل الطلاب</option>{childrenForFilter.map(c => (<option key={c.id} value={c.id}>{c.name}</option>))}</select></div>
       </div>
 
-      <div className="bg-white p-4 sm:p-8 rounded-3xl border shadow-sm print:border-0 print:shadow-none text-slate-900">
+      <div id="comprehensive-report" className="bg-white p-4 sm:p-8 rounded-3xl border shadow-sm print:border-0 print:shadow-none text-slate-900">
         <div className="text-center mb-8 border-b-2 border-slate-800 pb-4">
           <h1 className="text-xl sm:text-2xl font-bold">{settings.name}</h1>
           <div className="mt-2 text-xs sm:text-sm space-y-1">
