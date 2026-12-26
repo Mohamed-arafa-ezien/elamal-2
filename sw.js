@@ -1,14 +1,10 @@
-// Minimal service worker for installability.
-// Network-first for page navigations so updates arrive immediately;
-// static assets are cached as a fallback. Firebase/Auth API calls are
-// never intercepted or cached.
-const CACHE = 'elamal-shell-v1';
+// Service worker: network-first for navigations and app code so updates
+// (new report sections, print fixes) arrive immediately instead of the
+// phone serving a stale cached bundle. Firebase/Auth traffic untouched.
+const CACHE = 'elamal-shell-v3';
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(['./', './manifest.webmanifest', './icons/icon-192.png']))
-      .then(() => self.skipWaiting())
-  );
+  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
@@ -23,34 +19,35 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  // Never touch Firebase / Google API traffic.
   if (url.hostname.endsWith('googleapis.com') || url.hostname.endsWith('firebaseio.com') || url.hostname.endsWith('firebaseapp.com')) return;
+  if (url.origin !== self.location.origin) return;
 
-  if (request.mode === 'navigate') {
+  const isAppCode = request.mode === 'navigate'
+    || url.pathname.endsWith('.html')
+    || url.pathname.endsWith('.js')
+    || url.pathname.endsWith('.css')
+    || url.pathname.endsWith('/');
+
+  if (isAppCode) {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-store' })
         .then((response) => {
           const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put('./', copy));
+          caches.open(CACHE).then((cache) => cache.put(request, copy));
           return response;
         })
-        .catch(() => caches.match('./'))
+        .catch(() => caches.match(request))
     );
     return;
   }
 
-  if (url.origin === self.location.origin) {
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        const network = fetch(request).then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        }).catch(() => cached);
-        return cached || network;
-      })
-    );
-  }
+  event.respondWith(
+    caches.match(request).then((cached) => cached || fetch(request).then((response) => {
+      if (response.ok) {
+        const copy = response.clone();
+        caches.open(CACHE).then((cache) => cache.put(request, copy));
+      }
+      return response;
+    }))
+  );
 });
